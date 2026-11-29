@@ -1,0 +1,409 @@
+    <div class="dump-page">
+      <!-- Page Header -->
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">DATA EXPORT & BACKUP ARTIFACTS</div>
+          <h1>Database Dump & Snapshot Manager</h1>
+          <p class="subtitle">
+            Generate standardized, single-file SQL dumps across heterogeneous engines (PostgreSQL, Oracle, MySQL, SQL Server) with customizable versioning and scope.
+          </p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="btn btn-outline" (click)="loadDumps()">
+            🔄 Refresh List
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Stats -->
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-icon bg-blue">📦</div>
+          <div class="stat-info">
+            <div class="stat-value">{{ dumps.length }}</div>
+            <div class="stat-label">Total Dumps Generated</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon bg-emerald">✅</div>
+          <div class="stat-info">
+            <div class="stat-value">{{ completedDumpsCount }}</div>
+            <div class="stat-label">Ready for Download</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon bg-amber">⏳</div>
+          <div class="stat-info">
+            <div class="stat-value">{{ pendingDumpsCount }}</div>
+            <div class="stat-label">In Progress</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-icon bg-purple">💾</div>
+          <div class="stat-info">
+            <div class="stat-value">{{ totalSizeKb > 1024 ? (totalSizeKb / 1024 | number:'1.1-2') + ' MB' : (totalSizeKb | number:'1.0-0') + ' KB' }}</div>
+            <div class="stat-label">Total Artifacts Size</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form Section: Create New SQL Dump -->
+      <div class="section-card">
+        <div class="section-header" (click)="formCollapsed = !formCollapsed" style="cursor: pointer;">
+          <div class="header-title-wrap">
+            <span class="header-icon">⚡</span>
+            <div>
+              <h3>Generate New Database Dump</h3>
+              <p class="section-subtitle">Configure source connection, version tag, and output scope.</p>
+            </div>
+          </div>
+          <button type="button" class="btn-toggle-card">
+            {{ formCollapsed ? '▼ Expand Form' : '▲ Collapse Form' }}
+          </button>
+        </div>
+
+        <div class="form-body" *ngIf="!formCollapsed">
+          <!-- Row 1: Dump Artifact Identification -->
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label>Dump Artifact Name *</label>
+              <input 
+                type="text" 
+                [(ngModel)]="dumpName" 
+                placeholder="e.g. uat_core_snapshot"
+                class="form-control"
+              />
+              <span class="hint">Descriptive identifier for this SQL artifact file.</span>
+            </div>
+
+            <div class="form-group">
+              <label>Dump Version *</label>
+              <input 
+                type="text" 
+                [(ngModel)]="dumpVersion" 
+                placeholder="v1.0.0"
+                class="form-control"
+              />
+              <span class="hint">Semantic tag (e.g., v1.0.0, v2.5.0-rc1).</span>
+            </div>
+
+            <div class="form-group">
+              <label>Associate with Project (Optional)</label>
+              <select [(ngModel)]="selectedProjectId" class="form-control">
+                <option [ngValue]="null">-- Standalone / No Project --</option>
+                <option *ngFor="let p of projects" [ngValue]="p.id">
+                  {{ p.name }} {{ p.client ? '(' + p.client + ')' : '' }}
+                </option>
+              </select>
+              <span class="hint">Link this dump to an existing audit project.</span>
+            </div>
+          </div>
+
+          <!-- Row 2: Dump Scope Selector -->
+          <div class="scope-selection-section">
+            <label class="section-label">Select Dump Scope & Data Depth *</label>
+            <div class="dump-scope-grid">
+              <div 
+                class="scope-option-card" 
+                [class.selected]="dumpType === 'schema_only'"
+                (click)="dumpType = 'schema_only'"
+              >
+                <div class="scope-radio-head">
+                  <span class="radio-dot" [class.checked]="dumpType === 'schema_only'"></span>
+                  <span class="scope-badge badge-fast">FAST</span>
+                </div>
+                <h4>Schema-Only (DDL)</h4>
+                <p>Generates CREATE TABLE, primary keys, indexes, and foreign key constraints without inserting table data.</p>
+              </div>
+
+              <div 
+                class="scope-option-card" 
+                [class.selected]="dumpType === 'schema_master_data'"
+                (click)="dumpType = 'schema_master_data'"
+              >
+                <div class="scope-radio-head">
+                  <span class="radio-dot" [class.checked]="dumpType === 'schema_master_data'"></span>
+                  <span class="scope-badge badge-recommended">RECOMMENDED</span>
+                </div>
+                <h4>Schema + Master Data</h4>
+                <p>DDL definitions plus up to 1,000 sample / master rows per table. Ideal for seed and staging environments.</p>
+              </div>
+
+              <div 
+                class="scope-option-card" 
+                [class.selected]="dumpType === 'schema_complete_data'"
+                (click)="dumpType = 'schema_complete_data'"
+              >
+                <div class="scope-radio-head">
+                  <span class="radio-dot" [class.checked]="dumpType === 'schema_complete_data'"></span>
+                  <span class="scope-badge badge-full">COMPLETE</span>
+                </div>
+                <h4>Schema + Complete Data</h4>
+                <p>Full DDL definitions accompanied by all existing table rows streamed into batched SQL INSERT statements.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 3: Target Database Connection Parameters -->
+          <div class="connection-section">
+            <div class="connection-header">
+              <span class="badge-conn">SOURCE CONNECTION</span>
+              <span class="conn-title">Database Endpoint Parameters</span>
+            </div>
+
+            <div class="form-grid-4">
+              <div class="form-group">
+                <label>Engine *</label>
+                <select [(ngModel)]="connection.type" (ngModelChange)="onEngineChange()" class="form-control">
+                  <option value="POSTGRESQL">PostgreSQL</option>
+                  <option value="ORACLE">Oracle Database</option>
+                  <option value="MYSQL">MySQL / MariaDB</option>
+                  <option value="SQL_SERVER">Microsoft SQL Server</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label>Host / IP *</label>
+                <input type="text" [(ngModel)]="connection.host" placeholder="localhost" class="form-control" />
+              </div>
+
+              <div class="form-group">
+                <label>Port *</label>
+                <input type="number" [(ngModel)]="connection.port" class="form-control" />
+              </div>
+
+              <div class="form-group">
+                <label>{{ connection.type === 'ORACLE' ? 'Service / SID *' : 'Database Name *' }}</label>
+                <input type="text" [(ngModel)]="connection.database" placeholder="db_name" class="form-control" />
+              </div>
+            </div>
+
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label>Username *</label>
+                <input type="text" [(ngModel)]="connection.username" class="form-control" />
+              </div>
+
+              <div class="form-group">
+                <label>Password</label>
+                <input type="password" [(ngModel)]="connection.password" placeholder="••••••••" class="form-control" />
+              </div>
+
+              <div class="form-group">
+                <label>Schema (Optional)</label>
+                <input type="text" [(ngModel)]="connection.schema" placeholder="public / dbo / SCHEMA" class="form-control" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 4: Extra Options -->
+          <div class="options-row">
+            <div class="form-group filter-tables">
+              <label>Filter Specific Tables (Optional)</label>
+              <input 
+                type="text" 
+                [(ngModel)]="selectedTablesInput" 
+                placeholder="e.g. users, orders, products (leave blank for entire database)"
+                class="form-control"
+              />
+              <span class="hint">Comma-separated table list. Leave empty to dump all tables.</span>
+            </div>
+
+            <div class="toggles-box">
+              <label class="toggle-item">
+                <input type="checkbox" [(ngModel)]="includeDropStatements" />
+                <span>Include DROP TABLE IF EXISTS statements</span>
+              </label>
+
+              <label class="toggle-item">
+                <input type="checkbox" [(ngModel)]="includeComments" />
+                <span>Include audit metadata comments</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Alert / Status message for test ping -->
+          <div *ngIf="testMsg" class="alert-box" [class.success]="testOk" [class.error]="!testOk">
+            {{ testMsg }}
+          </div>
+
+          <!-- Form Actions -->
+          <div class="form-actions-bar">
+            <button 
+              type="button" 
+              class="btn btn-secondary" 
+              (click)="testConnection()"
+              [disabled]="testingConn"
+            >
+              <span *ngIf="testingConn" class="spinner-small"></span>
+              {{ testingConn ? 'Testing Connectivity...' : '🔌 Test DB Connection' }}
+            </button>
+
+            <button 
+              type="button" 
+              class="btn btn-primary btn-generate" 
+              (click)="startDump()"
+              [disabled]="generatingDump || !dumpName.trim() || !dumpVersion.trim()"
+            >
+              <span *ngIf="generatingDump" class="spinner-small"></span>
+              {{ generatingDump ? 'Queuing Dump Engine...' : '🚀 Generate SQL Dump' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dumps History & Downloads Table -->
+      <div class="section-card">
+        <div class="section-header">
+          <div class="header-title-wrap">
+            <span class="header-icon">🗂️</span>
+            <div>
+              <h3>Generated SQL Dumps</h3>
+              <p class="section-subtitle">Downloadable SQL snapshots with execution logs and table metrics.</p>
+            </div>
+          </div>
+
+          <div class="header-filters">
+            <input 
+              type="text" 
+              [(ngModel)]="searchQuery" 
+              placeholder="Search by name, database, version..." 
+              class="search-input"
+            />
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Artifact</th>
+                <th>Version</th>
+                <th>Engine</th>
+                <th>Database / Host</th>
+                <th>Scope</th>
+                <th>Tables</th>
+                <th>Rows</th>
+                <th>File Size</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th style="text-align: center;">Download</th>
+                <th style="text-align: center;">Delete</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngIf="filteredDumps.length === 0">
+                <td colspan="12" class="empty-state">
+                  <div class="empty-box">
+                    <span class="empty-icon">📂</span>
+                    <p class="empty-title">No SQL Dumps Available</p>
+                    <p class="empty-text">Fill out the configuration form above and click "Generate SQL Dump" to take your first snapshot.</p>
+                  </div>
+                </td>
+              </tr>
+
+              <tr *ngFor="let d of filteredDumps">
+                <td>
+                  <div class="dump-name-cell">
+                    <span class="file-icon">📄</span>
+                    <strong>{{ d.dump_name }}</strong>
+                  </div>
+                </td>
+
+                <td>
+                  <span class="version-badge">{{ d.dump_version }}</span>
+                </td>
+
+                <td>
+                  <span class="engine-badge" [class]="getEngineBadgeClass(d.engine)">
+                    {{ (d.engine || 'SQL') | uppercase }}
+                  </span>
+                </td>
+
+                <td>
+                  <div class="db-info-cell">
+                    <span class="db-title">{{ d.database_name }}</span>
+                    <span class="db-host">{{ d.host }}</span>
+                  </div>
+                </td>
+
+                <td>
+                  <span class="scope-tag" [class]="getScopeTagClass(d.dump_type)">
+                    {{ formatDumpType(d.dump_type) }}
+                  </span>
+                </td>
+
+                <td>{{ d.tables_included !== null && d.tables_included !== undefined ? d.tables_included : '-' }}</td>
+
+                <td>{{ d.rows_included !== null && d.rows_included !== undefined ? (d.rows_included | number) : '-' }}</td>
+
+                <td>
+                  <span class="size-pill" *ngIf="d.file_size_kb">
+                    {{ d.file_size_kb > 1024 ? (d.file_size_kb / 1024 | number:'1.1-2') + ' MB' : (d.file_size_kb | number:'1.0-0') + ' KB' }}
+                  </span>
+                  <span *ngIf="!d.file_size_kb" class="text-muted">-</span>
+                </td>
+
+                <td>
+                  <span class="status-pill status-completed" *ngIf="d.status === 'completed'">
+                    <span class="dot dot-success"></span> Completed
+                  </span>
+                  <span class="status-pill status-pending" *ngIf="d.status === 'pending'">
+                    <span class="spinner-inline"></span> In Progress
+                  </span>
+                  <span class="status-pill status-failed" *ngIf="d.status === 'failed'">
+                    <span class="dot dot-error"></span> Failed
+                  </span>
+                </td>
+
+                <td class="text-muted text-sm">
+                  {{ d.created_at | date:'short' }}
+                </td>
+
+                <td style="text-align: center;">
+                  <a 
+                    *ngIf="d.status === 'completed'" 
+                    [href]="projectService.getDumpDownloadUrl(d.id)"
+                    class="btn-table-action btn-download"
+                    title="Download SQL File"
+                    download
+                  >
+                    ⬇ Download SQL
+                  </a>
+                  <span *ngIf="d.status !== 'completed'" class="text-muted">-</span>
+                </td>
+
+                <td style="text-align: center;">
+                  <button 
+                    type="button" 
+                    class="btn-table-action btn-delete" 
+                    (click)="confirmDelete(d)"
+                    title="Delete Dump"
+                  >
+                    🗑
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Custom Confirmation Modal (No browser confirm()) -->
+      <div class="modal-backdrop" *ngIf="dumpToDelete">
+        <div class="modal-dialog">
+          <div class="modal-header">
+            <h3>Confirm Artifact Deletion</h3>
+            <button type="button" class="btn-close-modal" (click)="dumpToDelete = null">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p>Are you sure you want to delete the SQL dump artifact <strong>{{ dumpToDelete.dump_name }}</strong> (version <code>{{ dumpToDelete.dump_version }}</code>)?</p>
+            <p class="modal-warning">⚠️ This will delete the SQL dump file from disk and remove its record. This action cannot be undone.</p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" (click)="dumpToDelete = null">Cancel</button>
+            <button type="button" class="btn btn-danger" (click)="executeDelete()">Delete Permanently</button>
+          </div>
+        </div>
+      </div>
+    </div>

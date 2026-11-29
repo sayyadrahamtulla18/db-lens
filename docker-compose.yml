@@ -1,0 +1,156 @@
+# ==============================================================================
+# DB-Lens Suite: Polyglot Microservices Orchestration (Docker Compose)
+# ==============================================================================
+
+services:
+  # ----------------------------------------------------------------------------
+  # Tier 2: Ingress & Routing Layer (NGINX API Gateway)
+  # ----------------------------------------------------------------------------
+  nginx-gateway:
+    build:
+      context: ./gateway
+      dockerfile: Dockerfile
+    container_name: dblens-gateway
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - angular-client
+      - spring-core-backend
+      - python-engine
+    networks:
+      - dblens-network
+
+  # ----------------------------------------------------------------------------
+  # Tier 1: Presentation Layer (Angular 18 Frontend SPA)
+  # ----------------------------------------------------------------------------
+  angular-client:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: dblens-frontend
+    restart: always
+    expose:
+      - "80"
+    networks:
+      - dblens-network
+
+  # ----------------------------------------------------------------------------
+  # Tier 3: Core Backend Layer (Spring Boot 3 Java Service)
+  # ----------------------------------------------------------------------------
+  spring-core-backend:
+    build:
+      context: ./services/spring-core-backend
+      dockerfile: Dockerfile
+    container_name: dblens-spring-backend
+    restart: always
+    expose:
+      - "8080"
+    ports:
+      # Loopback-only: keep the backend reachable for local debugging, not the internet.
+      - "127.0.0.1:8080:8080"
+    environment:
+      - SERVER_PORT=8080
+      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres-db:5432/dblens
+      - SPRING_DATASOURCE_USERNAME=dblens
+      - SPRING_DATASOURCE_PASSWORD=dblens_secure_pass
+      - DBLENS_JWT_SECRET=${DBLENS_JWT_SECRET:-dblens-super-secret-key-prod-2026}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      # nginx and other Docker peers live in a private bridge network.
+      - DBLENS_TRUSTED_PROXIES=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    depends_on:
+      postgres-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - dblens-network
+
+  # ----------------------------------------------------------------------------
+  # Tier 4: Processing & Analytics Microservice (Python FastAPI Engine)
+  # ----------------------------------------------------------------------------
+  python-engine:
+    build:
+      context: ./services/python-engine
+      dockerfile: Dockerfile
+    container_name: dblens-python-engine
+    restart: always
+    expose:
+      - "8000"
+    ports:
+      # Loopback-only: keep the engine reachable for local debugging, not the internet.
+      - "127.0.0.1:8000:8000"
+    environment:
+      - PORT=8000
+      - HOST=0.0.0.0
+      - DBLENS_JWT_SECRET=${DBLENS_JWT_SECRET:-dblens-super-secret-key-prod-2026}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-dblens}:${POSTGRES_PASSWORD:-dblens_secure_pass}@postgres-db:5432/${POSTGRES_DB:-dblens}
+      - DBLENS_EXPORTS_DIR=/app/exports
+      - REDIS_URL=redis://redis:6379/0
+      - DBLENS_TRUSTED_PROXIES=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - python-engine-exports:/app/exports
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres-db:
+        condition: service_healthy
+    networks:
+      - dblens-network
+
+  # ----------------------------------------------------------------------------
+  # Tier 5: Primary Datastore (PostgreSQL System of Record)
+  # ----------------------------------------------------------------------------
+  postgres-db:
+    image: postgres:16-alpine
+    container_name: dblens-postgres
+    restart: always
+    environment:
+      - POSTGRES_DB=dblens
+      - POSTGRES_USER=dblens
+      - POSTGRES_PASSWORD=dblens_secure_pass
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dblens -d dblens"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dblens-network
+
+  # ----------------------------------------------------------------------------
+  # Tier 5: Message Broker & Caching (Redis State, Rate-Limiting & Async Queue)
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: dblens-redis
+    restart: always
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dblens-network
+
+# ------------------------------------------------------------------------------
+# Networks & Persistent Volumes
+# ------------------------------------------------------------------------------
+networks:
+  dblens-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  redis-data:
+  python-engine-exports:
+

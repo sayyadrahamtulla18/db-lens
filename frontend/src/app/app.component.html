@@ -1,0 +1,14 @@
+<div class="app-layout" [class.auth-layout]="isAuthRoute">
+  <!-- Top Navigation (shown for non-auth pages) -->
+  <app-navbar *ngIf="!isAuthRoute"></app-navbar>
+
+  <div class="app-body">
+    <!-- Left Sidebar (shown for non-auth pages) -->
+    <app-sidebar *ngIf="!isAuthRoute"></app-sidebar>
+
+    <!-- Main Content Area -->
+    <main class="main-content" [class.full-width]="isAuthRoute">
+      <router-outlet></router-outlet>
+    </main>
+  </div>
+</div>

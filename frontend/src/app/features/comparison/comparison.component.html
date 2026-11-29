@@ -1,0 +1,575 @@
+    <div class="comparison-page">
+      <!-- Header Bar -->
+      <div class="page-head">
+        <div>
+          <div class="eyebrow-wrap">
+            <span class="eyebrow">COMPARISON AUDIT RUN #{{ reportId }}</span>
+            <span class="scan-scope-tag" [class.tag-full]="isFullScan" [class.tag-schema]="!hasDataScan">
+              {{ getScanScopeLabel() }}
+            </span>
+          </div>
+          <h1>{{ reportName }}</h1>
+          <p class="subtitle">
+            Source: <strong class="text-source">{{ sourceEngine }}</strong> ➔ 
+            Target: <strong class="text-target">{{ targetEngine }}</strong>
+          </p>
+        </div>
+
+        <div class="action-bar">
+          <app-export-dropdown [reportId]="reportId"></app-export-dropdown>
+          <a [routerLink]="['/execution', reportId]" class="btn btn-primary">
+            <span>⚡ Generate Migration Script</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- High-Level Interactive Metrics Summary Strip -->
+      <div class="metrics-strip">
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'MISSING_TABLE'"
+          (click)="setFilter('MISSING_TABLE')"
+          title="Click to view Missing Tables in Tables Table"
+        >
+          <div class="metric-val text-danger">{{ metrics.missing_tables }}</div>
+          <div class="metric-lbl">Missing Tables</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'EXTRA_TABLE'"
+          (click)="setFilter('EXTRA_TABLE')"
+          title="Click to view Extra Tables in Tables Table"
+        >
+          <div class="metric-val text-orange">{{ metrics.extra_tables }}</div>
+          <div class="metric-lbl">Extra Tables</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'MISSING_COLUMN'"
+          (click)="setFilter('MISSING_COLUMN')"
+          title="Click to view Missing Columns in Columns Table"
+        >
+          <div class="metric-val text-danger">{{ countMissingCols() }}</div>
+          <div class="metric-lbl">Missing Cols</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'EXTRA_COLUMN'"
+          (click)="setFilter('EXTRA_COLUMN')"
+          title="Click to view Extra Columns in Columns Table"
+        >
+          <div class="metric-val text-cyan">{{ countExtraCols() }}</div>
+          <div class="metric-lbl">Extra Cols</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'TYPE_DRIFT'"
+          (click)="setFilter('TYPE_DRIFT')"
+          title="Click to view Type Drifts in Columns Table"
+        >
+          <div class="metric-val text-warning">{{ countTypeDrifts() }}</div>
+          <div class="metric-lbl">Type Drifts</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          *ngIf="hasDataScan"
+          [class.metric-active]="categoryFilter === 'ALL_DATA' || categoryFilter === 'VALUE_MISMATCH'"
+          (click)="setFilter('ALL_DATA')"
+          title="Click to view Row Data Mismatches in Data Table"
+        >
+          <div class="metric-val text-purple">{{ dataDiffs.length }}</div>
+          <div class="metric-lbl">Data Mismatches</div>
+        </div>
+
+        <div class="metric-item" *ngIf="!hasDataScan" title="Data comparison was not performed in Schema-Only scan">
+          <div class="metric-val text-muted" style="font-size: 1.1rem; padding-top: 4px;">Skipped</div>
+          <div class="metric-lbl">Data Scan: Schema Only</div>
+        </div>
+
+        <div class="metric-divider"></div>
+
+        <div 
+          class="metric-item clickable" 
+          [class.metric-active]="categoryFilter === 'ALL'"
+          (click)="setFilter('ALL')"
+          title="Click to show All Diffs"
+        >
+          <div class="metric-val text-success">{{ metrics.matching_tables }} / {{ metrics.total_tables }}</div>
+          <div class="metric-lbl">Clean Tables</div>
+        </div>
+      </div>
+
+      <!-- 2-Layer Cascading Dropdown Filter Bar (Replaces Section Tabs) -->
+      <div class="filter-panel">
+        <div class="filter-layer-row">
+          <!-- Layer 1: Diff Scope Dropdown -->
+          <div class="filter-dropdown-block">
+            <label class="filter-dropdown-label">
+              <span class="layer-badge">LAYER 1</span>
+              <span>DIFF SCOPE</span>
+            </label>
+            <div class="select-wrapper">
+              <select 
+                class="filter-select scope-select" 
+                [(ngModel)]="scopeFilter" 
+                (ngModelChange)="onScopeChange()"
+              >
+                <option value="SCHEMA_ONLY">📐 Show Only Schema Diff</option>
+                <option value="SCHEMA_MASTER_DATA">📊 Schema Diff with Master Data Diff</option>
+                <option value="SCHEMA_COMPLETE_DATA">🔬 Schema Diff with Complete DB Data Diff</option>
+              </select>
+              <span class="select-arrow">▼</span>
+            </div>
+          </div>
+
+          <!-- Layer 2: Entity & Drift Category Dropdown -->
+          <div class="filter-dropdown-block">
+            <label class="filter-dropdown-label">
+              <span class="layer-badge">LAYER 2</span>
+              <span>DRIFT CATEGORY FILTER</span>
+            </label>
+            <div class="select-wrapper">
+              <select 
+                class="filter-select category-select" 
+                [(ngModel)]="categoryFilter" 
+                (ngModelChange)="onCategoryChange()"
+              >
+                <optgroup label="🌐 Global Diff">
+                  <option value="ALL">Show All Differences (Tables + Columns)</option>
+                </optgroup>
+                <optgroup label="🗄️ Tables Diff">
+                  <option value="ALL_TABLES">Show All Table Diffs ({{ tableDiffs.length }})</option>
+                  <option value="MISSING_TABLE">Show Only Missing Tables ({{ countMissingTables() }})</option>
+                  <option value="EXTRA_TABLE">Show Only Extra Tables ({{ countExtraTables() }})</option>
+                </optgroup>
+                <optgroup label="📐 Columns & Datatypes Diff">
+                  <option value="ALL_COLUMNS">Show All Column Diffs ({{ columnDiffs.length }})</option>
+                  <option value="MISSING_COLUMN">Show Only Missing Columns ({{ countMissingCols() }})</option>
+                  <option value="EXTRA_COLUMN">Show Only Extra Columns ({{ countExtraCols() }})</option>
+                  <option value="TYPE_DRIFT">Show Only Data Type Drifts ({{ countTypeDrifts() }})</option>
+                </optgroup>
+                <optgroup *ngIf="scopeFilter !== 'SCHEMA_ONLY'" label="📊 Row Data Diff">
+                  <option value="ALL_DATA">Show All Row Data Diffs ({{ dataDiffs.length }})</option>
+                  <option value="VALUE_MISMATCH">Show Only Value Mismatches ({{ countValueMismatches() }})</option>
+                  <option value="MISSING_ROW">Show Only Missing Rows on Target ({{ countMissingRows() }})</option>
+                  <option value="EXTRA_ROW">Show Only Extra Rows on Target ({{ countExtraRows() }})</option>
+                </optgroup>
+              </select>
+              <span class="select-arrow">▼</span>
+            </div>
+          </div>
+
+          <!-- Global Text Search Box -->
+          <div class="filter-search-block">
+            <label class="filter-dropdown-label">
+              <span class="layer-badge-search">SEARCH</span>
+              <span>TEXT FILTER</span>
+            </label>
+            <div class="search-box">
+              <span class="search-icon">🔎</span>
+              <input 
+                type="text" 
+                [(ngModel)]="searchQuery" 
+                placeholder="Filter table, column, or PK..." 
+                class="search-input"
+              />
+              <button *ngIf="searchQuery" class="clear-search" (click)="searchQuery = ''">✕</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Filter Status & Quick Reset Strip -->
+        <div class="filter-subrow">
+          <div class="filter-status-info">
+            <span class="status-pill scope-pill">
+              Scope: <strong>{{ getScopeDisplayName() }}</strong>
+            </span>
+            <span class="status-pill category-pill">
+              Category: <strong>{{ getCategoryDisplayName() }}</strong>
+            </span>
+            <span *ngIf="searchQuery" class="status-pill search-pill">
+              Search: <strong>"{{ searchQuery }}"</strong>
+            </span>
+          </div>
+
+          <button 
+            *ngIf="categoryFilter !== 'ALL' || searchQuery !== '' || isScopeModified()" 
+            class="btn-reset-filter"
+            (click)="resetFilters()"
+          >
+            Reset Filters ↺
+          </button>
+        </div>
+      </div>
+
+      <!-- Copy Toast Notification -->
+      <div class="copy-toast" *ngIf="copiedStatement">
+        ✓ Copied SQL statement to clipboard!
+      </div>
+
+      <!-- ========================================================================================= -->
+      <!-- TABLE 1: TABLES DRIFT TABLE (One Table for All Tables Related) -->
+      <!-- ========================================================================================= -->
+      <section id="tables-diff-table" class="card table-card-section" *ngIf="shouldShowTablesTable()">
+        <div class="table-card-header">
+          <div class="table-header-left">
+            <span class="section-icon-badge badge-tables-icon">🗄️</span>
+            <div>
+              <h2 class="card-title">1. Tables Discrepancies Table (Missing Tables, Extra Tables & Status)</h2>
+              <span class="card-subtitle">
+                Consolidated table inventory showing missing tables, extra unmapped tables, and common tables with drift counts.
+              </span>
+            </div>
+          </div>
+          <span class="badge-count">{{ getFilteredTableDiffs().length }} Tables</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table master-diff-table">
+            <thead>
+              <tr>
+                <th>TABLE NAME</th>
+                <th>SYNC STATUS</th>
+                <th>SOURCE ENGINE</th>
+                <th>TARGET ENGINE</th>
+                <th>SOURCE COLS</th>
+                <th>TARGET COLS</th>
+                <th>PRIMARY KEY</th>
+                <th>DRIFTS DETECTED</th>
+                <th>ASSESSMENT & ACTIONS</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let tbl of getFilteredTableDiffs()">
+                <!-- Table Name -->
+                <td class="font-bold">
+                  <div class="table-identity">
+                    <span class="object-badge badge-table">TABLE</span>
+                    <code class="name-highlight">{{ tbl.table }}</code>
+                  </div>
+                </td>
+
+                <!-- Status -->
+                <td>
+                  <span 
+                    class="drift-pill"
+                    [class.drift-missing]="tbl.status === 'MISSING_ON_TARGET'"
+                    [class.drift-extra]="tbl.status === 'EXTRA_ON_TARGET'"
+                    [class.drift-type]="tbl.status === 'DRIFT_DETECTED'"
+                    [class.drift-clean]="tbl.status === 'SYNCED'"
+                  >
+                    {{ getTableStatusLabel(tbl.status) }}
+                  </span>
+                </td>
+
+                <!-- Source Engine -->
+                <td>
+                  <span class="engine-badge source-eng">{{ tbl.sourceEngine }}</span>
+                </td>
+
+                <!-- Target Engine -->
+                <td>
+                  <span 
+                    class="engine-badge" 
+                    [class.target-eng]="tbl.status !== 'MISSING_ON_TARGET'" 
+                    [class.target-missing]="tbl.status === 'MISSING_ON_TARGET'"
+                  >
+                    {{ tbl.targetEngine }}
+                  </span>
+                </td>
+
+                <!-- Source Cols -->
+                <td>
+                  <span class="col-count font-semibold">{{ tbl.sourceColsCount }} cols</span>
+                </td>
+
+                <!-- Target Cols -->
+                <td>
+                  <span 
+                    class="col-count font-semibold"
+                    [class.text-danger]="tbl.targetColsCount === 0 && tbl.status === 'MISSING_ON_TARGET'"
+                  >
+                    {{ tbl.targetColsCount > 0 ? (tbl.targetColsCount + ' cols') : 'None (0)' }}
+                  </span>
+                </td>
+
+                <!-- Primary Key -->
+                <td>
+                  <code class="pk-badge">{{ tbl.primaryKey || '—' }}</code>
+                </td>
+
+                <!-- Drifts Count -->
+                <td>
+                  <div class="drifts-summary-cell">
+                    <span *ngIf="tbl.columnDriftsCount > 0" class="badge-danger font-bold">
+                      {{ tbl.columnDriftsCount }} col drifts
+                    </span>
+                    <span *ngIf="tbl.dataDriftsCount > 0" class="badge-purple font-bold">
+                      {{ tbl.dataDriftsCount }} data mismatches
+                    </span>
+                    <span *ngIf="tbl.columnDriftsCount === 0 && tbl.dataDriftsCount === 0 && tbl.status === 'SYNCED'" class="badge-clean">
+                      ✓ Clean
+                    </span>
+                    <span *ngIf="tbl.status === 'MISSING_ON_TARGET'" class="badge-danger font-bold">
+                      Table Absent
+                    </span>
+                    <span *ngIf="tbl.status === 'EXTRA_ON_TARGET'" class="badge-orange font-bold">
+                      Target Only
+                    </span>
+                  </div>
+                </td>
+
+                <!-- Assessment & Actions -->
+                <td>
+                  <div class="table-actions-cell">
+                    <button 
+                      *ngIf="tbl.columnDriftsCount > 0" 
+                      type="button" 
+                      class="btn-inspect-cols" 
+                      (click)="filterColumnsForTable(tbl.table)" 
+                      title="Inspect columns for this table in Columns Table"
+                    >
+                      Inspect Cols ➔
+                    </button>
+                    <button 
+                      *ngIf="tbl.statement" 
+                      type="button" 
+                      class="btn-copy-sql" 
+                      (click)="copyStatement(tbl.statement)" 
+                      title="Copy SQL DDL to clipboard"
+                    >
+                      Copy SQL
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div *ngIf="getFilteredTableDiffs().length === 0" class="empty-diff-state">
+          <span class="empty-icon">🎉</span>
+          <h4>No table differences match the active filter</h4>
+          <p>Try resetting the filter to "All Diffs" or clearing your search term.</p>
+          <button class="btn btn-secondary" (click)="resetFilters()">Reset Filter</button>
+        </div>
+      </section>
+
+      <!-- ========================================================================================= -->
+      <!-- TABLE 2: COLUMNS DRIFT MASTER TABLE (One Table for All Cols Related: Missing, Extra, Types) -->
+      <!-- ========================================================================================= -->
+      <section id="columns-diff-table" class="card table-card-section" *ngIf="shouldShowColumnsTable()">
+        <div class="table-card-header">
+          <div class="table-header-left">
+            <span class="section-icon-badge badge-columns-icon">📐</span>
+            <div>
+              <h2 class="card-title">2. Columns Discrepancies Table (Missing Cols, Extra Cols & Datatype Mismatches)</h2>
+              <span class="card-subtitle">
+                Unified single table showing missing columns, extra columns, data type conversions, and constraint drifts across all tables.
+              </span>
+            </div>
+          </div>
+          <span class="badge-count">{{ getFilteredColumnDiffs().length }} Column Discrepancies</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table master-diff-table">
+            <thead>
+              <tr>
+                <th>BELONGS TO TABLE</th>
+                <th>COLUMN OBJECT</th>
+                <th>SOURCE DEFINITION</th>
+                <th>TARGET DEFINITION</th>
+                <th>DRIFT CLASSIFICATION</th>
+                <th>ENGINE COMPATIBILITY</th>
+                <th>REMEDIATION DDL</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let col of getFilteredColumnDiffs()">
+                <!-- Belongs to Table -->
+                <td class="font-bold">
+                  <div class="table-identity-pill" (click)="searchQuery = col.table; setFilter('ALL')" [title]="'Click to filter by table: ' + col.table">
+                    <span class="table-tag-icon">📁</span>
+                    <code class="table-tag-name">{{ col.table }}</code>
+                  </div>
+                </td>
+
+                <!-- Column Object -->
+                <td>
+                  <code class="col-name font-bold">{{ col.column }}</code>
+                </td>
+
+                <!-- Source Definition -->
+                <td>
+                  <span *ngIf="col.sourceType" class="badge-source-type">{{ col.sourceType }}</span>
+                  <span *ngIf="!col.sourceType" class="text-muted italic">— Not in Source —</span>
+                </td>
+
+                <!-- Target Definition -->
+                <td>
+                  <span *ngIf="col.targetType" class="badge-target-type">{{ col.targetType }}</span>
+                  <span *ngIf="!col.targetType" class="badge-missing-col">MISSING IN TARGET</span>
+                </td>
+
+                <!-- Drift Classification -->
+                <td>
+                  <span 
+                    class="drift-pill" 
+                    [class.drift-missing]="col.driftType === 'Missing Column'" 
+                    [class.drift-extra]="col.driftType === 'Extra Column'" 
+                    [class.drift-type]="col.driftType === 'Type Drift'"
+                    [class.drift-constraint]="col.driftType === 'Constraint Drift'"
+                  >
+                    {{ col.driftType }}
+                  </span>
+                </td>
+
+                <!-- Engine Compatibility -->
+                <td>
+                  <span 
+                    class="compat-indicator" 
+                    [class.compat-ok]="col.compat === 'AUTO_CONVERTIBLE'" 
+                    [class.compat-warn]="col.compat === 'NARROWING_RISK'"
+                    [class.compat-extra]="col.compat === 'TARGET_ONLY'"
+                  >
+                    {{ col.compat }}
+                  </span>
+                </td>
+
+                <!-- Remediation DDL Statement with Copy Button -->
+                <td>
+                  <div class="statement-cell">
+                    <code class="sql-preview" [title]="col.statement || ''">{{ col.statement || '—' }}</code>
+                    <button 
+                      *ngIf="col.statement" 
+                      type="button" 
+                      class="btn-copy-mini" 
+                      (click)="copyStatement(col.statement)" 
+                      title="Copy SQL statement"
+                    >
+                      📋
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div *ngIf="getFilteredColumnDiffs().length === 0" class="empty-diff-state">
+          <span class="empty-icon">✅</span>
+          <h4>No column drifts match the active filter</h4>
+          <p>Try resetting the filter to "All Diffs" or clearing your search term.</p>
+          <button class="btn btn-secondary" (click)="resetFilters()">Reset Filter</button>
+        </div>
+      </section>
+
+      <!-- ========================================================================================= -->
+      <!-- TABLE 3: ROW DATA DRIFT TABLE (One Table for All Data Related) -->
+      <!-- ========================================================================================= -->
+      <section id="data-diff-table" class="card table-card-section" *ngIf="shouldShowDataTable()">
+        <div class="table-card-header">
+          <div class="table-header-left">
+            <span class="section-icon-badge badge-data-icon">📊</span>
+            <div>
+              <h2 class="card-title">3. Row-Level Data Discrepancies Table (Checksums & Cell Mismatches)</h2>
+              <span class="card-subtitle">
+                Consolidated single table of row checksum mismatches, missing rows on target, and cell-level discrepancies.
+              </span>
+            </div>
+          </div>
+          <span class="badge-count badge-warning">{{ getFilteredDataDiffs().length }} Data Differences</span>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table master-diff-table">
+            <thead>
+              <tr>
+                <th>TABLE</th>
+                <th>ROW IDENTITY (PRIMARY KEY)</th>
+                <th>SOURCE VALUE ({{ sourceEngine }})</th>
+                <th>TARGET VALUE ({{ targetEngine }})</th>
+                <th>DISCREPANCY CLASSIFICATION</th>
+                <th>REMEDIATION DML STATEMENT</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let item of getFilteredDataDiffs()">
+                <!-- Table -->
+                <td class="font-bold">
+                  <div class="table-pill-link" (click)="searchQuery = item.table; setFilter('ALL')">
+                    <span class="object-badge badge-table-sm">TBL</span>
+                    <code>{{ item.table }}</code>
+                  </div>
+                </td>
+
+                <!-- PK -->
+                <td>
+                  <code class="pk-badge">{{ item.pk }}</code>
+                </td>
+
+                <!-- Source Value -->
+                <td class="val-source">
+                  <code>{{ item.sourceVal }}</code>
+                </td>
+
+                <!-- Target Value -->
+                <td class="val-target">
+                  <code>{{ item.targetVal }}</code>
+                </td>
+
+                <!-- Discrepancy Reason -->
+                <td>
+                  <span 
+                    class="drift-pill"
+                    [class.drift-missing]="item.type === 'MISSING_ROW'"
+                    [class.drift-extra]="item.type === 'EXTRA_ROW'"
+                    [class.drift-type]="item.type === 'VALUE_MISMATCH'"
+                  >
+                    {{ item.reason }}
+                  </span>
+                </td>
+
+                <!-- DML Statement with Copy Button -->
+                <td>
+                  <div class="statement-cell">
+                    <code class="sql-preview" [title]="item.statement || ''">{{ item.statement || '—' }}</code>
+                    <button 
+                      *ngIf="item.statement" 
+                      type="button" 
+                      class="btn-copy-mini" 
+                      (click)="copyStatement(item.statement)" 
+                      title="Copy SQL DML statement"
+                    >
+                      📋
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div *ngIf="getFilteredDataDiffs().length === 0" class="empty-diff-state">
+          <span class="empty-icon">✅</span>
+          <h4>No data mismatches found matching your filter</h4>
+          <button class="btn btn-secondary" (click)="resetFilters()">Clear Search Filter</button>
+        </div>
+      </section>
+    </div>

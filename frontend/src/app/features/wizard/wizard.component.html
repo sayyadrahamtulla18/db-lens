@@ -1,0 +1,249 @@
+    <div class="wizard-container">
+      <div class="wizard-head">
+        <div class="eyebrow">STEP {{ currentStep }} OF 4</div>
+        <h1>New Database Comparison Project</h1>
+        <p class="subtitle">Set up connection endpoints, verify reachability, and trigger cross-database analysis.</p>
+      </div>
+
+      <!-- Stepper Progress Header -->
+      <div class="stepper-bar">
+        <div class="step-node" [class.active]="currentStep === 1" [class.completed]="currentStep > 1" (click)="goToStep(1)">
+          <div class="node-number">1</div>
+          <div class="node-label">Project Details</div>
+        </div>
+        <div class="step-line" [class.filled]="currentStep > 1"></div>
+
+        <div class="step-node" [class.active]="currentStep === 2" [class.completed]="currentStep > 2" (click)="goToStep(2)">
+          <div class="node-number">2</div>
+          <div class="node-label">Source Database</div>
+        </div>
+        <div class="step-line" [class.filled]="currentStep > 2"></div>
+
+        <div class="step-node" [class.active]="currentStep === 3" [class.completed]="currentStep > 3" (click)="goToStep(3)">
+          <div class="node-number">3</div>
+          <div class="node-label">Target & Pre-Flight</div>
+        </div>
+        <div class="step-line" [class.filled]="currentStep > 3"></div>
+
+        <div class="step-node" [class.active]="currentStep === 4" [class.completed]="currentStep > 4" (click)="goToStep(4)">
+          <div class="node-number">4</div>
+          <div class="node-label">Scan Scope</div>
+        </div>
+      </div>
+
+      <!-- Step 1: Project Metadata -->
+      <div class="wizard-step-content" *ngIf="currentStep === 1">
+        <div class="step-card">
+          <h3>Step 1: Project Metadata & DB Pairs</h3>
+          <p class="text-muted">Define a descriptive workspace name, client organization, tags, and configure one or more database comparison pairs.</p>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label>Project Name *</label>
+              <input type="text" [(ngModel)]="projectName" placeholder="e.g. UAT to Production Reconciliation" class="form-control">
+            </div>
+
+            <div class="form-group">
+              <label>Client / Organization (Optional)</label>
+              <input type="text" [(ngModel)]="projectClient" placeholder="e.g. Acme Corp, HealthTech Ltd" class="form-control">
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Tags / Categories (Optional)</label>
+            <input type="text" [(ngModel)]="projectTagsInput" placeholder="e.g. finance, quarterly-audit, uat-prod (comma separated)" class="form-control">
+          </div>
+
+          <div class="form-group">
+            <label>Description / Notes</label>
+            <textarea [(ngModel)]="projectDescription" rows="3" placeholder="e.g. Quarterly audit comparing MySQL UAT replica against Oracle PROD core database." class="form-control"></textarea>
+          </div>
+
+          <!-- Multiple DB Pairs Configuration Section -->
+          <div class="db-pairs-section">
+            <div class="db-pairs-header">
+              <div>
+                <strong class="db-pairs-title">Configured Database Pairs ({{ dbPairs.length }})</strong>
+                <p class="db-pairs-desc">Manage multiple Source ➔ Target comparison pairs under this single project workspace.</p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" (click)="addPair()">
+                ➕ Add Another Pair
+              </button>
+            </div>
+
+            <div class="pairs-pill-list">
+              <div 
+                *ngFor="let pair of dbPairs; let i = index" 
+                class="pair-pill-item"
+                [class.active]="activePairIndex === i"
+                (click)="activePairIndex = i"
+              >
+                <div class="pair-pill-badge">#{{ i + 1 }}</div>
+                <div class="pair-pill-info">
+                  <span class="pair-pill-name">{{ pair.pair_name || ('Pair ' + (i + 1)) }}</span>
+                  <span class="pair-pill-meta">
+                    {{ pair.source_config.type || 'SOURCE' }} ➔ {{ pair.target_config.type || 'TARGET' }}
+                  </span>
+                </div>
+                <button 
+                  type="button" 
+                  class="btn-remove-pair" 
+                  *ngIf="dbPairs.length > 1" 
+                  (click)="removePair(i, $event)"
+                  title="Remove pair"
+                >&times;</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <div></div>
+            <button class="btn btn-primary" (click)="nextStep()" [disabled]="!projectName.trim()">
+              Next: Source Configuration ➔
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Source Database -->
+      <div class="wizard-step-content" *ngIf="currentStep === 2">
+        <div class="step-card">
+          <!-- Active Pair Navigation Banner -->
+          <div class="active-pair-banner" *ngIf="dbPairs.length > 1">
+            <span class="pair-banner-badge">Pair {{ activePairIndex + 1 }} of {{ dbPairs.length }}</span>
+            <input 
+              type="text" 
+              [(ngModel)]="activePair.pair_name" 
+              placeholder="Pair Name (e.g. Core Billing Pipeline)" 
+              class="form-control pair-name-input"
+            />
+            <div class="pair-switcher-pills">
+              <span 
+                *ngFor="let p of dbPairs; let i = index" 
+                class="switcher-pill"
+                [class.selected]="activePairIndex === i"
+                (click)="selectActivePair(i)"
+              >
+                Pair {{ i + 1 }}
+              </span>
+            </div>
+          </div>
+
+          <h3>Step 2: Source Database Configuration</h3>
+          <p class="text-muted">The Source is treated as the golden <strong>Read-Only System of Truth</strong>.</p>
+
+          <app-connection-tester
+            role="Source"
+            title="Source Database Configuration"
+            [connection]="activePair.source_config"
+            (connectionTested)="onSourceTested($event)"
+          ></app-connection-tester>
+
+          <div class="step-actions">
+            <button class="btn btn-secondary" (click)="prevStep()">⬅ Back</button>
+            <button class="btn btn-primary" (click)="nextStep()">
+              Next: Target Database ➔
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Target Database & Dual Ping -->
+      <div class="wizard-step-content" *ngIf="currentStep === 3">
+        <div class="step-card">
+          <!-- Active Pair Navigation Banner -->
+          <div class="active-pair-banner" *ngIf="dbPairs.length > 1">
+            <span class="pair-banner-badge">Pair {{ activePairIndex + 1 }} of {{ dbPairs.length }}</span>
+            <span class="pair-banner-title">{{ activePair.pair_name }}</span>
+            <div class="pair-switcher-pills">
+              <span 
+                *ngFor="let p of dbPairs; let i = index" 
+                class="switcher-pill"
+                [class.selected]="activePairIndex === i"
+                (click)="selectActivePair(i)"
+              >
+                Pair {{ i + 1 }}
+              </span>
+            </div>
+          </div>
+
+          <h3>Step 3: Target Database & Dual Ping Pre-Flight</h3>
+          <p class="text-muted">Target database where drift differences are assessed and optional migration queries will be staged.</p>
+
+          <app-connection-tester
+            role="Target"
+            title="Target Database Configuration"
+            [connection]="activePair.target_config"
+            (connectionTested)="onTargetTested($event)"
+          ></app-connection-tester>
+
+          <!-- Dual Connection Test Banner -->
+          <div class="dual-test-banner">
+            <div>
+              <strong>Pre-Flight Reachability Validation</strong>
+              <div class="text-muted">Pings both servers in parallel to test credentials, port reachability, and network latencies.</div>
+            </div>
+            <button class="btn btn-outline" (click)="runDualPing()" [disabled]="isTestingDual">
+              <span *ngIf="isTestingDual" class="spinner-small"></span>
+              {{ isTestingDual ? 'Pinging Both...' : '⚡ Test Both Simultaneously' }}
+            </button>
+          </div>
+
+          <div *ngIf="dualPingResult" class="ping-result-box" [class.success]="dualPingResult.success" [class.error]="!dualPingResult.success">
+            {{ dualPingResult.message }}
+          </div>
+
+          <div class="step-actions">
+            <button class="btn btn-secondary" (click)="prevStep()">⬅ Back</button>
+            <button class="btn btn-primary" (click)="nextStep()">
+              Next: Select Scope ➔
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 4: Comparison Scope Selector -->
+      <div class="wizard-step-content" *ngIf="currentStep === 4">
+        <div class="step-card">
+          <h3>Step 4: Comparison Scope Selector</h3>
+          <p class="text-muted">Choose the inspection granularity for the comparison engine.</p>
+
+          <div class="scope-grid">
+            <div class="scope-card" [class.selected]="selectedScope === 'SCHEMA'" (click)="selectedScope = 'SCHEMA'">
+              <div class="scope-header">
+                <span class="scope-icon">📐</span>
+                <span class="scope-badge">Fast</span>
+              </div>
+              <h4>Schema-Only Scan</h4>
+              <p>Compares table structures, columns, and primary keys. Fastest option for high-level structure checks.</p>
+            </div>
+
+            <div class="scope-card" [class.selected]="selectedScope === 'STRUCTURE'" (click)="selectedScope = 'STRUCTURE'">
+              <div class="scope-header">
+                <span class="scope-icon">🧩</span>
+                <span class="scope-badge badge-accent">Recommended</span>
+              </div>
+              <h4>Deep Structural Compatibility</h4>
+              <p>Type normalization across heterogeneous engines, foreign keys, indexes, triggers, and sequences.</p>
+            </div>
+
+            <div class="scope-card" [class.selected]="selectedScope === 'FULL'" (click)="selectedScope = 'FULL'">
+              <div class="scope-header">
+                <span class="scope-icon">🔬</span>
+                <span class="scope-badge">Exhaustive</span>
+              </div>
+              <h4>Full Deep Scan</h4>
+              <p>Executes deep schema diffing plus row-level checksum and cell mismatch inspection across all tables.</p>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <button class="btn btn-secondary" (click)="prevStep()">⬅ Back</button>
+            <button class="btn btn-primary btn-launch" (click)="launchComparison()" [disabled]="isLaunching">
+              <span *ngIf="isLaunching" class="spinner-small"></span>
+              {{ isLaunching ? 'Executing Comparison Engine...' : '🚀 Launch Comparison Scan' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>

@@ -1,0 +1,498 @@
+    <div class="execution-page">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">REMEDIATION & TARGET MIGRATION</div>
+          <h1>Target DDL/DML Execution Panel</h1>
+          <p class="subtitle">Review staged schema reconciliation queries and inspect historical executed migration runs.</p>
+        </div>
+
+        <div class="action-bar" *ngIf="activeTab === 'staged'">
+          <a [routerLink]="['/comparison', reportId]" class="btn btn-secondary">⬅ Back to Diff Explorer</a>
+          <button class="btn btn-execute" (click)="openConfirmModal()" [disabled]="getSelectedCount() === 0 || isExecuting">
+            <span>⚡ Apply {{ getSelectedCount() }} Selected Changes</span>
+          </button>
+        </div>
+
+        <div class="action-bar" *ngIf="activeTab === 'history'">
+          <button class="btn btn-secondary" (click)="loadMigrationHistory()">
+            <span>🔄 Refresh History</span>
+          </button>
+          <button class="btn btn-primary" (click)="activeTab = 'staged'">
+            <span>⚡ Staged Changes</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <div class="execution-tabs-nav">
+        <button 
+          type="button" 
+          class="tab-btn" 
+          [class.active]="activeTab === 'staged'" 
+          (click)="activeTab = 'staged'"
+        >
+          <span>⚡ Live Remediation Staging</span>
+          <span class="tab-badge" *ngIf="statements.length">{{ statements.length }}</span>
+        </button>
+        <button 
+          type="button" 
+          class="tab-btn" 
+          [class.active]="activeTab === 'history'" 
+          (click)="switchTabToHistory()"
+        >
+          <span>📜 Migration Execution History</span>
+          <span class="tab-badge history-badge" *ngIf="migrationHistory.length">{{ migrationHistory.length }}</span>
+        </button>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- TAB 1: STAGED REMEDIATION & LIVE EXECUTION                     -->
+      <!-- ============================================================== -->
+      <ng-container *ngIf="activeTab === 'staged'">
+        <!-- Safety Alert Banner -->
+        <div class="safety-banner">
+          <span class="shield-icon">🛡️</span>
+          <div>
+            <strong>Safe Mode Guardrails Active:</strong> Destructive statements (<code>DROP TABLE</code>, <code>DROP COLUMN</code>) have been automatically excluded. Only additive and non-destructive alterations are staged.
+          </div>
+        </div>
+
+        <!-- Main Two-Column Layout -->
+        <div class="execution-grid">
+          <!-- Column 1: Granular Statement Selection -->
+          <div class="statement-col">
+            <div class="col-head">
+              <div class="head-left">
+                <h3>Staged Statements ({{ statements.length }})</h3>
+                <span class="selection-pill">{{ getSelectedCount() }} selected</span>
+              </div>
+              <div class="head-right">
+                <button class="btn-text" (click)="selectAll(true)">Select All</button>
+                <button class="btn-text" (click)="selectAll(false)">Deselect All</button>
+              </div>
+            </div>
+
+            <div class="statement-list">
+              <div 
+                *ngFor="let stmt of statements" 
+                class="statement-item"
+                [class.item-selected]="stmt.selected"
+                [class.status-success]="stmt.status === 'SUCCESS'"
+                [class.status-failed]="stmt.status === 'FAILED'"
+                (click)="selectActiveStatement(stmt)"
+              >
+                <div class="checkbox-wrap" (click)="$event.stopPropagation()">
+                  <input type="checkbox" [(ngModel)]="stmt.selected">
+                </div>
+
+                <div class="stmt-info">
+                  <div class="stmt-meta">
+                    <span class="stmt-badge badge-{{ stmt.risk.toLowerCase() }}">{{ stmt.risk }} RISK</span>
+                    <span class="stmt-type">{{ stmt.type }}</span>
+                    <span class="stmt-table">➔ {{ stmt.table }}</span>
+                  </div>
+                  <div class="stmt-code-preview">
+                    <code>{{ stmt.sql }}</code>
+                  </div>
+                </div>
+
+                <div class="stmt-status">
+                  <span *ngIf="stmt.status === 'SUCCESS'" class="status-icon text-success">✔</span>
+                  <span *ngIf="stmt.status === 'FAILED'" class="status-icon text-danger">✖</span>
+                  <span *ngIf="stmt.status === 'EXECUTING'" class="spinner-small"></span>
+                </div>
+              </div>
+
+              <div *ngIf="statements.length === 0" class="empty-statements">
+                <div class="empty-icon">🟢</div>
+                <h4>Zero Schema Drifts Staged</h4>
+                <p>Target database is synchronized with source, or no comparison report is currently active.</p>
+                <button class="btn btn-secondary btn-sm" (click)="switchTabToHistory()">
+                  📜 View Past Executed Migrations
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Column 2: SQL Detail & Execution Console -->
+          <div class="console-col">
+            <div class="card sql-viewer-card">
+              <div class="card-head">
+                <h4>SQL Inspector</h4>
+                <div class="btn-group-sm">
+                  <button class="btn-copy" (click)="copySql()">
+                    {{ copySuccess ? '✓ Copied' : '📋 Copy SQL' }}
+                  </button>
+                </div>
+              </div>
+              <pre class="sql-code-block"><code>{{ activeStatement?.sql || '-- Select a statement on the left to preview formatted SQL' }}</code></pre>
+            </div>
+
+            <div class="card live-console-card">
+              <div class="card-head">
+                <h4>Execution Terminal / Audit Log</h4>
+                <div class="terminal-actions">
+                  <span class="live-pill" [class.running]="isExecuting">{{ isExecuting ? 'RUNNING' : 'IDLE' }}</span>
+                </div>
+              </div>
+              <div class="console-output">
+                <div *ngFor="let log of consoleLogs" class="log-line" [class.log-success]="log.level === 'SUCCESS'" [class.log-error]="log.level === 'ERROR'">
+                  <span class="log-time">{{ log.time }}</span>
+                  <span class="log-msg">{{ log.message }}</span>
+                </div>
+                <div *ngIf="consoleLogs.length === 0" class="log-empty">
+                  Console ready. Click "Apply Selected Changes" to start execution stream.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- ============================================================== -->
+      <!-- TAB 2: MIGRATION EXECUTION HISTORY & SCRIPTS                   -->
+      <!-- ============================================================== -->
+      <ng-container *ngIf="activeTab === 'history'">
+        <!-- History Stat Cards -->
+        <div class="history-stats-grid">
+          <div class="stat-card">
+            <div class="stat-icon bg-blue">🚀</div>
+            <div class="stat-info">
+              <div class="stat-value">{{ migrationHistory.length }}</div>
+              <div class="stat-label">Total Migration Runs</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon bg-purple">⚡</div>
+            <div class="stat-info">
+              <div class="stat-value">{{ getTotalStatementsExecuted() }}</div>
+              <div class="stat-label">Executed Statements</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon bg-emerald">🟢</div>
+            <div class="stat-info">
+              <div class="stat-value">{{ getSuccessRate() }}%</div>
+              <div class="stat-label">Success Rate</div>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-icon bg-amber">⏱️</div>
+            <div class="stat-info">
+              <div class="stat-value" style="font-size: 1.15rem; font-weight: 700;">
+                {{ migrationHistory.length ? (migrationHistory[0].created_at | date:'shortDate') : 'None' }}
+              </div>
+              <div class="stat-label">Latest Execution</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- History Table Section Card -->
+        <div class="history-section-card">
+          <div class="history-table-header">
+            <div class="hth-title">
+              <h3>Executed Migration Runs</h3>
+              <span class="count-badge">{{ filteredHistory.length }} runs found</span>
+            </div>
+            <div class="hth-actions">
+              <div class="search-input-wrap">
+                <span class="search-icon">🔍</span>
+                <input 
+                  type="text" 
+                  [(ngModel)]="historySearchQuery" 
+                  placeholder="Filter by target, database, or project..." 
+                  class="search-input"
+                >
+                <button *ngIf="historySearchQuery" class="btn-clear-search" (click)="historySearchQuery = ''">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width: 80px;">Run ID</th>
+                  <th>Target Database & Engine</th>
+                  <th>Project Workspace</th>
+                  <th>Execution Mode</th>
+                  <th>Statements</th>
+                  <th>Executed At</th>
+                  <th style="text-align: center; width: 140px;">View Script</th>
+                  <th style="text-align: center; width: 90px;">Delete</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let h of filteredHistory">
+                  <td class="font-bold">
+                    <span class="run-id-pill">#{{ h.id }}</span>
+                  </td>
+                  <td>
+                    <div class="target-cell">
+                      <span class="engine-badge" [class]="getEngineBadgeClass(h.target_engine)">
+                        {{ h.target_engine }}
+                      </span>
+                      <span class="target-db-name">{{ h.target_database }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="project-cell">
+                      <span class="project-name-bold">{{ h.project_name || 'Ad-hoc Comparison' }}</span>
+                      <span class="report-ref" *ngIf="h.report_id">Report #{{ h.report_id }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <span class="mode-badge" [class.badge-dry]="h.dry_run" [class.badge-live]="!h.dry_run">
+                      {{ h.dry_run ? '🧪 Dry Run' : '⚡ Live Execution' }}
+                    </span>
+                  </td>
+                  <td>
+                    <div class="stmts-cell">
+                      <span class="stmts-count"><strong>{{ h.executed_count }}</strong> / {{ h.total_statements }}</span>
+                      <span class="pill-success" *ngIf="h.failed_count === 0 && h.executed_count > 0">100% OK</span>
+                      <span class="pill-danger" *ngIf="h.failed_count > 0">{{ h.failed_count }} Failed</span>
+                    </div>
+                  </td>
+                  <td class="text-muted">
+                    {{ h.created_at | date:'medium' }}
+                  </td>
+                  <td style="text-align: center;">
+                    <button 
+                      type="button" 
+                      class="btn-action-view" 
+                      (click)="viewHistoryDetail(h)"
+                      title="View Executed SQL & Execution Log"
+                    >
+                      👁️ View Script
+                    </button>
+                  </td>
+                  <td style="text-align: center;">
+                    <button 
+                      type="button" 
+                      class="btn-action-delete" 
+                      (click)="openDeleteHistoryModal(h)"
+                      title="Delete Run Record"
+                    >
+                      🗑️
+                    </button>
+                  </td>
+                </tr>
+
+                <tr *ngIf="filteredHistory.length === 0 && !isLoadingHistory">
+                  <td colspan="8" class="empty-state">
+                    No executed migration runs found matching your search. Execute staged statements from the "Live Remediation Staging" tab to record your first run.
+                  </td>
+                </tr>
+
+                <tr *ngIf="isLoadingHistory">
+                  <td colspan="8" class="loading-state">
+                    <span class="spinner-mini"></span> Loading executed migration history...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- ============================================================== -->
+      <!-- MODAL: VIEW EXECUTED MIGRATION SCRIPT & LOGS                   -->
+      <!-- ============================================================== -->
+      <div class="history-modal-overlay" *ngIf="selectedHistoryRecord" (click)="selectedHistoryRecord = null">
+        <div class="history-detail-modal" (click)="$event.stopPropagation()">
+          <div class="hdm-head">
+            <div class="hdm-title-wrap">
+              <div class="hdm-eyebrow">
+                <span>MIGRATION RUN #{{ selectedHistoryRecord.id }}</span>
+                <span class="mode-badge-mini" [class.badge-dry]="selectedHistoryRecord.dry_run" [class.badge-live]="!selectedHistoryRecord.dry_run">
+                  {{ selectedHistoryRecord.dry_run ? 'DRY RUN' : 'LIVE APPLIED' }}
+                </span>
+              </div>
+              <h3>{{ selectedHistoryRecord.project_name || 'Target Migration' }}</h3>
+              <div class="hdm-target-meta">
+                <span class="engine-badge" [class]="getEngineBadgeClass(selectedHistoryRecord.target_engine)">
+                  {{ selectedHistoryRecord.target_engine }}
+                </span>
+                <span class="target-db-text">{{ selectedHistoryRecord.target_database }}</span>
+                <span class="sep">•</span>
+                <span class="time-text">{{ selectedHistoryRecord.created_at | date:'medium' }}</span>
+              </div>
+            </div>
+            <button type="button" class="btn-close-hdm" (click)="selectedHistoryRecord = null">✕</button>
+          </div>
+
+          <div class="hdm-tabs">
+            <button 
+              type="button" 
+              class="hdm-tab-btn" 
+              [class.active]="historyModalTab === 'sql'" 
+              (click)="historyModalTab = 'sql'"
+            >
+              📝 Executed SQL Script ({{ selectedHistoryRecord.statements.length }})
+            </button>
+            <button 
+              type="button" 
+              class="hdm-tab-btn" 
+              [class.active]="historyModalTab === 'logs'" 
+              (click)="historyModalTab = 'logs'"
+            >
+              📋 Execution Results & Logs ({{ (selectedHistoryRecord.execution_log || []).length }})
+            </button>
+          </div>
+
+          <!-- Tab Content: SQL Script -->
+          <div class="hdm-body" *ngIf="historyModalTab === 'sql'">
+            <div class="script-toolbar">
+              <span class="script-meta-info">Full SQL statements applied to target catalog:</span>
+              <div class="st-actions">
+                <button type="button" class="btn-st-copy" (click)="copyFullScript(getFullSqlText(selectedHistoryRecord))">
+                  {{ copyScriptSuccess ? '✓ Copied to Clipboard' : '📋 Copy Full SQL Script' }}
+                </button>
+                <button type="button" class="btn-st-download" (click)="downloadSqlScript(selectedHistoryRecord)">
+                  ⬇ Download .sql
+                </button>
+              </div>
+            </div>
+            <pre class="full-sql-code-block"><code>{{ getFullSqlText(selectedHistoryRecord) }}</code></pre>
+          </div>
+
+          <!-- Tab Content: Execution Results & Logs -->
+          <div class="hdm-body" *ngIf="historyModalTab === 'logs'">
+            <div class="logs-summary-bar">
+              <div class="ls-metric">
+                <span class="ls-label">Total Attempted:</span>
+                <span class="ls-val">{{ selectedHistoryRecord.total_statements }}</span>
+              </div>
+              <div class="ls-metric text-success">
+                <span class="ls-label">Succeeded:</span>
+                <span class="ls-val">{{ selectedHistoryRecord.executed_count }}</span>
+              </div>
+              <div class="ls-metric" [class.text-danger]="selectedHistoryRecord.failed_count > 0">
+                <span class="ls-label">Failed:</span>
+                <span class="ls-val">{{ selectedHistoryRecord.failed_count }}</span>
+              </div>
+            </div>
+
+            <div class="logs-list">
+              <div 
+                *ngFor="let item of selectedHistoryRecord.execution_log; let idx = index" 
+                class="log-card-item"
+                [class.item-success]="item.success"
+                [class.item-failed]="!item.success"
+              >
+                <div class="lci-head">
+                  <div class="lci-num">
+                    <span class="status-indicator-dot" [class.dot-green]="item.success" [class.dot-red]="!item.success"></span>
+                    <strong>Statement #{{ idx + 1 }}</strong>
+                  </div>
+                  <div class="lci-meta">
+                    <span class="lci-time" *ngIf="item.latency_ms">{{ item.latency_ms }} ms</span>
+                    <span class="badge-status-pill" [class.pill-green]="item.success" [class.pill-red]="!item.success">
+                      {{ item.success ? 'SUCCESS' : 'FAILED' }}
+                    </span>
+                  </div>
+                </div>
+                <div class="lci-code">
+                  <code>{{ item.statement }}</code>
+                </div>
+                <div class="lci-msg" *ngIf="item.message">
+                  {{ item.message }}
+                </div>
+                <div class="lci-error" *ngIf="item.error">
+                  ⚠️ {{ item.error }}
+                </div>
+              </div>
+
+              <div *ngIf="!selectedHistoryRecord.execution_log || selectedHistoryRecord.execution_log.length === 0" class="empty-logs">
+                No execution logs recorded for this migration run.
+              </div>
+            </div>
+          </div>
+
+          <div class="hdm-foot">
+            <button type="button" class="btn btn-secondary" (click)="selectedHistoryRecord = null">Close</button>
+            <button type="button" class="btn btn-primary" (click)="copyFullScript(getFullSqlText(selectedHistoryRecord))">
+              {{ copyScriptSuccess ? '✓ Copied' : '📋 Copy SQL' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================================================== -->
+      <!-- MODAL: DELETE MIGRATION HISTORY RUN CONFIRMATION               -->
+      <!-- ============================================================== -->
+      <div class="history-modal-overlay" *ngIf="deleteTargetHistory" (click)="deleteTargetHistory = null">
+        <div class="history-detail-modal delete-confirm-modal" (click)="$event.stopPropagation()">
+          <div class="delete-modal-head">
+            <div class="danger-icon-circle">🗑️</div>
+            <div>
+              <div class="danger-eyebrow">DANGER ZONE</div>
+              <h4>Delete Migration Run #{{ deleteTargetHistory.id }}?</h4>
+            </div>
+            <button type="button" class="btn-close-hdm" (click)="deleteTargetHistory = null">✕</button>
+          </div>
+          <div class="delete-modal-body">
+            <p>
+              Are you sure you want to permanently delete the execution history for run 
+              <strong>#{{ deleteTargetHistory.id }}</strong> on target <code>{{ deleteTargetHistory.target_database }}</code>?
+            </p>
+            <p class="text-muted-small">
+              This will remove the historical audit log and saved script from the DB-Lens workspace database.
+            </p>
+          </div>
+          <div class="delete-modal-foot">
+            <button type="button" class="btn btn-secondary" (click)="deleteTargetHistory = null" [disabled]="isDeletingHistory">
+              Cancel
+            </button>
+            <button type="button" class="btn btn-danger" (click)="confirmDeleteHistory()" [disabled]="isDeletingHistory">
+              <span *ngIf="isDeletingHistory" class="spinner-small"></span>
+              {{ isDeletingHistory ? 'Deleting...' : 'Yes, Delete Run' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Safety Confirmation Modal for Live Execution -->
+      <app-modal 
+        [isOpen]="isModalOpen" 
+        title="⚠️ Confirm Remediation Execution"
+        maxWidth="550px"
+        (isOpenChange)="isModalOpen = $event"
+      >
+        <div body class="modal-inner">
+          <p>
+            You are about to execute <strong>{{ getSelectedCount() }}</strong> DDL/DML alteration statements on the target database:
+          </p>
+          <div class="target-chip">
+            <strong>Target Database:</strong> <code>{{ targetDatabaseName }}</code>
+          </div>
+          <p class="text-danger-modal">
+            To prevent accidental modification, please type <strong>{{ targetDatabaseName }}</strong> below to unlock execution:
+          </p>
+          <input 
+            type="text" 
+            [(ngModel)]="confirmDbInput" 
+            placeholder="Type target database name here" 
+            class="form-control"
+          >
+          <label class="dry-run-toggle" style="display:flex;align-items:center;gap:8px;margin-top:6px;font-size:0.85rem;cursor:pointer;">
+            <input type="checkbox" [(ngModel)]="isDryRun">
+            <span>🧪 Run in <strong>Dry Run Mode</strong> (Simulate only — do not modify target database)</span>
+          </label>
+        </div>
+
+        <div footer>
+          <button class="btn btn-secondary" (click)="isModalOpen = false">Cancel</button>
+          <button 
+            class="btn btn-danger" 
+            [disabled]="(!isDryRun && confirmDbInput.trim().toUpperCase() !== targetDatabaseName.trim().toUpperCase()) || isExecuting"
+            (click)="executeRemediation()"
+          >
+            <span>{{ isDryRun ? '🧪 Simulate ' : '⚡ Execute ' }}{{ getSelectedCount() }} Changes Now</span>
+          </button>
+        </div>
+      </app-modal>
+    </div>

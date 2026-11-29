@@ -1,0 +1,489 @@
+    <div class="dashboard-page">
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">WORKSPACE DASHBOARD</div>
+          <h1>Comparison Projects & Audits</h1>
+          <p class="subtitle">Monitor active database sync status, schema drifts, and scheduled migration jobs.</p>
+        </div>
+      </div>
+
+      <!-- Configured Projects Section -->
+      <div class="section-card">
+        <div class="section-header">
+          <div class="header-title-wrap">
+            <h3>Configured Projects</h3>
+            <span class="count-badge">{{ projects.length }} configured</span>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Project Name</th>
+                <th>Source Database</th>
+                <th></th>
+                <th>Target Database</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th class="text-center">Inspect Diff</th>
+                <th class="text-center">Dump</th>
+                <th class="text-center">Re-scan</th>
+                <th class="text-center">History</th>
+                <th class="text-center">Delete</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let p of projects">
+                <td class="font-bold">
+                  <div class="project-title-row">
+                    <span class="project-name-text">{{ p.name }}</span>
+                    <span class="client-badge" *ngIf="p.client">{{ p.client }}</span>
+                    <span class="pairs-count-badge" *ngIf="p.db_pairs && p.db_pairs.length > 1">
+                      {{ p.db_pairs.length }} Pairs
+                    </span>
+                  </div>
+                  <div class="project-meta-row" *ngIf="p.description || (p.tags && p.tags.length)">
+                    <span class="project-desc-short" *ngIf="p.description">{{ p.description }}</span>
+                    <div class="tags-list" *ngIf="p.tags && p.tags.length">
+                      <span class="tag-chip" *ngFor="let t of p.tags">{{ t }}</span>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  <span class="engine-tag" [class]="getEngineClass(p.source_config)">{{ getEngineType(p.source_config, 'DB') }}</span>
+                  <span class="engine-host">{{ p.source_config.database || p.source_config.schema || p.source_config.host }}</span>
+                </td>
+                <td class="text-muted">➔</td>
+                <td>
+                  <span class="engine-tag" [class]="getEngineClass(p.target_config)">{{ getEngineType(p.target_config, 'DB') }}</span>
+                  <span class="engine-host">{{ p.target_config.database || p.target_config.schema || p.target_config.host }}</span>
+                </td>
+                <td>
+                  <app-status-badge [status]="p.status || 'DRIFT_DETECTED'"></app-status-badge>
+                </td>
+                <td class="text-muted">{{ p.created_at | date:'mediumDate' }}</td>
+                <td class="action-col-cell">
+                  <a *ngIf="p.latest_report_id" [routerLink]="['/comparison', p.latest_report_id]" class="btn-action">Inspect Diff</a>
+                  <span *ngIf="!p.latest_report_id" class="text-muted">-</span>
+                </td>
+                <td class="action-col-cell">
+                  <a routerLink="/dumps" class="btn-action btn-action-dump" title="Generate SQL Dump for this database">
+                    📦 Dump
+                  </a>
+                </td>
+                <td class="action-col-cell">
+                  <button 
+                    type="button" 
+                    class="btn-action btn-action-scan" 
+                    (click)="openRescanModal(p)"
+                    [disabled]="scanningProjectId === p.id"
+                    title="Run a fresh comparison scan for this project"
+                  >
+                    <span *ngIf="scanningProjectId === p.id" class="spinner-mini"></span>
+                    {{ scanningProjectId === p.id ? 'Scanning...' : '🔄 Re-scan' }}
+                  </button>
+                </td>
+                <td class="action-col-cell">
+                  <button 
+                    type="button" 
+                    class="btn-action btn-action-history" 
+                    (click)="openHistoryModal(p)"
+                    title="View all historical scans for this project"
+                  >
+                    📜 History ({{ p.scan_count || 0 }})
+                  </button>
+                </td>
+                <td class="action-col-cell">
+                  <button 
+                    type="button" 
+                    class="btn-action btn-action-delete" 
+                    (click)="openDeleteProjectModal(p)"
+                    title="Delete this project"
+                  >
+                    🗑️
+                  </button>
+                </td>
+              </tr>
+              <tr *ngIf="projects.length === 0">
+                <td colspan="11" class="empty-state">
+                  No configured projects found in your workspace. Use "+ New Project" in the navigation bar to create one.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Recent Comparison Scans Section with Backend Pagination -->
+      <div class="section-card">
+        <div class="section-header wrap-header">
+          <div class="header-title-wrap">
+            <h3>Recent Comparison Scans</h3>
+            <span class="count-badge">{{ totalItems }} total runs</span>
+          </div>
+
+          <div class="table-controls">
+            <!-- Search Filter Input -->
+            <div class="search-box">
+              <span class="search-icon">🔍</span>
+              <input 
+                type="text" 
+                [(ngModel)]="searchTerm" 
+                (ngModelChange)="onSearchChange()" 
+                placeholder="Filter by project or scan..."
+                class="search-input"
+              >
+            </div>
+
+            <!-- Manual Page Size Input -->
+            <div class="page-size-wrap">
+              <label for="pageSize">Rows / page:</label>
+              <input
+                id="pageSize"
+                type="number"
+                min="1"
+                max="500"
+                [(ngModel)]="pageSizeInput"
+                (ngModelChange)="onPageSizeInput($event)"
+                (keydown.enter)="applyPageSize()"
+                (blur)="applyPageSize()"
+                class="input-page-size"
+                title="Enter number of rows per page (1 - 500)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Project Name</th>
+                <th>Scan Type</th>
+                <th>Source ➔ Target</th>
+                <th>Total Tables</th>
+                <th>Schema Drifts</th>
+                <th>Data Drifts</th>
+                <th>Run Time</th>
+                <th class="text-center">View Diff</th>
+                <th class="text-center">Remediate</th>
+                <th class="text-center">Delete</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let r of reports">
+                <td><code>#{{ r.id }}</code></td>
+                <td class="font-bold">{{ r.project_name }}</td>
+                <td><span class="badge-scan">{{ r.scan_type }}</span></td>
+                <td>{{ r.source_type }} ➔ {{ r.target_type }}</td>
+                <td>{{ r.metrics.total_tables || 0 }}</td>
+                <td>
+                  <span class="badge-danger" *ngIf="r.metrics.missing_columns || r.metrics.differing_tables">
+                    {{ (r.metrics.missing_columns || 0) + (r.metrics.differing_tables || 0) }}
+                  </span>
+                  <span class="text-muted" *ngIf="!r.metrics.missing_columns && !r.metrics.differing_tables">0</span>
+                </td>
+                <td>
+                  <span class="badge-warning" *ngIf="r.metrics.data_mismatches">{{ r.metrics.data_mismatches }}</span>
+                  <span class="text-muted" *ngIf="!r.metrics.data_mismatches">0</span>
+                </td>
+                <td class="text-muted">{{ r.created_at | date:'short' }}</td>
+                <td class="action-col-cell">
+                  <a [routerLink]="['/comparison', r.id]" class="btn-action">View Diff</a>
+                </td>
+                <td class="action-col-cell">
+                  <a [routerLink]="['/execution', r.id]" class="btn-action btn-action-accent">Remediate</a>
+                </td>
+                <td class="action-col-cell">
+                  <button 
+                    type="button" 
+                    class="btn-action btn-action-delete" 
+                    (click)="openDeleteReportModal(r.id, r.project_name)"
+                    title="Delete this scan report"
+                  >
+                    🗑️
+                  </button>
+                </td>
+              </tr>
+              <tr *ngIf="reports.length === 0 && !isLoadingReports">
+                <td colspan="11" class="empty-state">
+                  No comparison scans match your criteria.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Pagination Controls Footer -->
+        <div class="pagination-footer">
+          <div class="pagination-info">
+            Showing 
+            <strong>{{ getStartRange() }}</strong> 
+            to 
+            <strong>{{ getEndRange() }}</strong> 
+            of 
+            <strong>{{ totalItems }}</strong> 
+            runs (Page {{ currentPage }} of {{ totalPages }})
+          </div>
+
+          <div class="pagination-buttons">
+            <button 
+              type="button" 
+              class="page-btn" 
+              (click)="goToPage(1)" 
+              [disabled]="currentPage === 1" 
+              title="First Page"
+            >
+              « First
+            </button>
+
+            <button 
+              type="button" 
+              class="page-btn" 
+              (click)="goToPage(currentPage - 1)" 
+              [disabled]="!hasPrev" 
+              title="Previous Page"
+            >
+              ‹ Prev
+            </button>
+
+            <div class="page-numbers">
+              <button 
+                *ngFor="let p of getPageNumbers()" 
+                type="button" 
+                class="page-num-btn" 
+                [class.active]="p === currentPage"
+                (click)="goToPage(p)"
+              >
+                {{ p }}
+              </button>
+            </div>
+
+            <button 
+              type="button" 
+              class="page-btn" 
+              (click)="goToPage(currentPage + 1)" 
+              [disabled]="!hasNext" 
+              title="Next Page"
+            >
+              Next ›
+            </button>
+
+            <button 
+              type="button" 
+              class="page-btn" 
+              (click)="goToPage(totalPages)" 
+              [disabled]="currentPage === totalPages" 
+              title="Last Page"
+            >
+              Last »
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Inline Re-scan Modal -->
+      <div class="rescan-overlay" *ngIf="rescanProject" (click)="cancelRescan()">
+        <div class="rescan-modal" (click)="$event.stopPropagation()">
+          <div class="rescan-header">
+            <div>
+              <div class="rescan-eyebrow">TRIGGER FRESH SCAN</div>
+              <h4>{{ rescanProject.name }}</h4>
+              <div class="rescan-sub">
+                {{ getEngineType(rescanProject.source_config, 'DB') }} ({{ rescanProject.source_config.database || rescanProject.source_config.schema }})
+                ➔ {{ getEngineType(rescanProject.target_config, 'DB') }} ({{ rescanProject.target_config.database || rescanProject.target_config.schema }})
+              </div>
+            </div>
+            <button type="button" class="btn-close" (click)="cancelRescan()">✕</button>
+          </div>
+
+          <div class="rescan-body">
+            <label class="scope-label">Select Inspection Scope:</label>
+            <div class="scope-selector-grid">
+              <div 
+                class="scope-choice" 
+                [class.active]="rescanScope === 'schema'"
+                (click)="rescanScope = 'schema'"
+              >
+                <div class="choice-title">📐 Schema-Only Scan</div>
+                <div class="choice-desc">Compares tables, columns, data types, and primary keys. Fastest execution.</div>
+              </div>
+
+              <div 
+                class="scope-choice" 
+                [class.active]="rescanScope === 'structure'"
+                (click)="rescanScope = 'structure'"
+              >
+                <div class="choice-title">🧩 Deep Structural</div>
+                <div class="choice-desc">Deep structural normalization, foreign keys, indexes, triggers, and sequences.</div>
+              </div>
+
+              <div 
+                class="scope-choice" 
+                [class.active]="rescanScope === 'full'"
+                (click)="rescanScope = 'full'"
+              >
+                <div class="choice-title">🔬 Full Deep Scan</div>
+                <div class="choice-desc">Exhaustive structural diffing plus row-level checksum and data cell inspection.</div>
+              </div>
+            </div>
+
+            <div *ngIf="rescanError" class="rescan-error-banner">
+              ⚠️ {{ rescanError }}
+            </div>
+          </div>
+
+          <div class="rescan-footer">
+            <button type="button" class="btn btn-secondary" (click)="cancelRescan()" [disabled]="isRescanning">Cancel</button>
+            <button type="button" class="btn btn-primary btn-launch" (click)="executeRescan()" [disabled]="isRescanning">
+              <span *ngIf="isRescanning" class="spinner-small"></span>
+              {{ isRescanning ? 'Analyzing Databases...' : '🚀 Launch Scan Now' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Project History Modal -->
+      <div class="rescan-overlay" *ngIf="historyProject" (click)="closeHistoryModal()">
+        <div class="rescan-modal history-modal" (click)="$event.stopPropagation()">
+          <div class="rescan-header">
+            <div>
+              <div class="rescan-eyebrow">SCAN HISTORY & AUDIT TRAIL</div>
+              <h4>{{ historyProject.name }}</h4>
+              <div class="rescan-sub">
+                Preserved historical scan runs ({{ historyReports.length }} audit{{ historyReports.length !== 1 ? 's' : '' }})
+              </div>
+            </div>
+            <button type="button" class="btn-close" (click)="closeHistoryModal()">✕</button>
+          </div>
+
+          <div class="rescan-body">
+            <div *ngIf="isLoadingHistory" class="history-loading">
+              <span class="spinner-mini"></span> Loading historical runs...
+            </div>
+
+            <div *ngIf="!isLoadingHistory && historyReports.length === 0" class="empty-state">
+              No past scans found for this project. Click "🔄 Re-scan" to run the first scan!
+            </div>
+
+            <div class="history-list" *ngIf="!isLoadingHistory && historyReports.length > 0">
+              <div class="history-item" *ngFor="let hr of historyReports">
+                <div class="hi-info">
+                  <div class="hi-head">
+                    <span class="hi-run-id">#{{ hr.id }}</span>
+                    <span class="badge-scan">{{ hr.scan_type }}</span>
+                    <app-status-badge [status]="hr.status"></app-status-badge>
+                    <span class="hi-date">{{ hr.created_at | date:'short' }}</span>
+                  </div>
+                  <div class="hi-metrics">
+                    <span>Tables: <strong>{{ hr.metrics?.total_tables || 0 }}</strong></span>
+                    <span *ngIf="hr.metrics?.matching_tables">Clean: <strong class="text-success">{{ hr.metrics.matching_tables }}</strong></span>
+                    <span *ngIf="hr.metrics?.missing_columns || hr.metrics?.differing_tables">Drifts: <strong class="text-danger">{{ (hr.metrics?.missing_columns || 0) + (hr.metrics?.differing_tables || 0) }}</strong></span>
+                    <span *ngIf="hr.metrics.data_mismatches">Row Mismatches: <strong class="text-warning">{{ hr.metrics.data_mismatches }}</strong></span>
+                  </div>
+                </div>
+                <div class="hi-actions">
+                  <a [routerLink]="['/comparison', hr.id]" (click)="closeHistoryModal()" class="btn-action btn-action-accent">View Diff</a>
+                  <button type="button" class="btn-action btn-action-delete" (click)="openDeleteReportModal(hr.id, historyProject.name)" title="Delete this run">🗑️</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rescan-footer">
+            <button type="button" class="btn btn-secondary" (click)="closeHistoryModal()">Close</button>
+            <button type="button" class="btn btn-primary btn-launch" (click)="launchRescanFromHistory()">🔄 Run New Scan</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Delete Project Confirmation Modal -->
+      <div class="rescan-overlay" *ngIf="deleteTargetProject" (click)="cancelDeleteProject()">
+        <div class="rescan-modal modal-danger-dialog" (click)="$event.stopPropagation()">
+          <div class="danger-modal-head">
+            <div class="danger-icon-circle">
+              <span class="danger-icon">🗑️</span>
+            </div>
+            <div class="danger-head-text">
+              <div class="danger-eyebrow">DANGER ZONE</div>
+              <h4>Delete Project Workspace?</h4>
+            </div>
+            <button type="button" class="btn-modal-close" (click)="cancelDeleteProject()">✕</button>
+          </div>
+
+          <div class="danger-modal-body">
+            <p class="danger-lead-text">
+              Are you sure you want to remove project <strong class="project-highlight">{{ deleteTargetProject.name }}</strong>?
+            </p>
+
+            <div class="delete-info-card">
+              <div class="dic-icon">💡</div>
+              <div class="dic-text">
+                <strong>Safe Archival Guarantee:</strong> All past comparison reports, schema drifts, and SQL migration statements associated with this project remain safely preserved in your workspace history.
+              </div>
+            </div>
+
+            <div *ngIf="deleteError" class="danger-error-banner">
+              <span>⚠️</span> {{ deleteError }}
+            </div>
+          </div>
+
+          <div class="danger-modal-foot">
+            <button type="button" class="btn-cancel-custom" (click)="cancelDeleteProject()" [disabled]="isDeletingProject">
+              Cancel
+            </button>
+            <button type="button" class="btn-delete-confirm" (click)="confirmDeleteProject()" [disabled]="isDeletingProject">
+              <span *ngIf="isDeletingProject" class="spinner-mini"></span>
+              <span *ngIf="!isDeletingProject">🗑️</span>
+              {{ isDeletingProject ? 'Removing Project...' : 'Yes, Delete Project' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Delete Scan Run Confirmation Modal (Replaces browser confirm alert!) -->
+      <div class="rescan-overlay" *ngIf="deleteTargetReport" (click)="cancelDeleteReport()">
+        <div class="rescan-modal modal-danger-dialog" (click)="$event.stopPropagation()">
+          <div class="danger-modal-head">
+            <div class="danger-icon-circle warning-circle">
+              <span class="danger-icon">⚠️</span>
+            </div>
+            <div class="danger-head-text">
+              <div class="danger-eyebrow text-warning">AUDIT CLEANUP</div>
+              <h4>Delete Comparison Scan?</h4>
+            </div>
+            <button type="button" class="btn-modal-close" (click)="cancelDeleteReport()">✕</button>
+          </div>
+
+          <div class="danger-modal-body">
+            <p class="danger-lead-text">
+              Are you sure you want to permanently delete comparison run <strong class="project-highlight">#{{ deleteTargetReport.id }}</strong><span *ngIf="deleteTargetReport.projectName"> ({{ deleteTargetReport.projectName }})</span>?
+            </p>
+
+            <div class="delete-info-card card-warning">
+              <div class="dic-icon">⚠️</div>
+              <div class="dic-text">
+                This comparison report, drift metrics, and generated remediation script will be permanently purged from database history.
+              </div>
+            </div>
+
+            <div *ngIf="deleteReportError" class="danger-error-banner">
+              <span>⚠️</span> {{ deleteReportError }}
+            </div>
+          </div>
+
+          <div class="danger-modal-foot">
+            <button type="button" class="btn-cancel-custom" (click)="cancelDeleteReport()" [disabled]="isDeletingReport">
+              Cancel
+            </button>
+            <button type="button" class="btn-delete-confirm" (click)="confirmDeleteReport()" [disabled]="isDeletingReport">
+              <span *ngIf="isDeletingReport" class="spinner-mini"></span>
+              <span *ngIf="!isDeletingReport">🗑️</span>
+              {{ isDeletingReport ? 'Purging Run...' : 'Yes, Delete Scan Run' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>

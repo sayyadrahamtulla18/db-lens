@@ -1,0 +1,39 @@
+.app-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: transparent;
+  overflow-x: clip;
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  position: relative;
+  min-height: calc(100vh - 60px);
+}
+
+.main-content {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  background: transparent;
+  transition: background-color 0.25s ease;
+  width: 100%;
+}
+
+.main-content ::ng-deep router-outlet + * {
+  display: block;
+  animation: pageEnter 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.main-content.full-width {
+  width: 100%;
+}
+
+/* 4K & Ultra-High-Resolution Screens (2K / 4K / TV) */
+@media (min-width: 2200px) {
+  .app-body {
+    min-height: calc(100vh - 75px);
+  }
+}
