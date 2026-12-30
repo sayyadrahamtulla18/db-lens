@@ -803,3 +803,128 @@
       background: #2563eb;
       color: #ffffff;
     }
+
+.team-invite-panel {
+  margin-top: 1.5rem;
+  padding: 1.1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-light, #e2e8f0);
+  background: rgba(248, 250, 252, 0.55);
+}
+
+:host-context([data-theme='dark']) .team-invite-panel,
+:host-context(.dark-theme) .team-invite-panel {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+.team-invite-head h4 {
+  margin: 0 0 0.25rem;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.invite-controls {
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  align-items: center;
+}
+
+.invite-search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+}
+
+.invite-role-select {
+  flex: 1;
+  min-width: 220px;
+}
+
+.user-suggest-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-light, #cbd5e1);
+  border-radius: 10px;
+  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+  z-index: 50;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.user-suggest-item {
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border: none;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.user-suggest-item:hover {
+  background: rgba(37, 99, 235, 0.1);
+}
+
+.custom-perms-box {
+  margin-top: 0.85rem;
+  padding: 0.75rem;
+  border-radius: 10px;
+  border: 1px dashed rgba(99, 102, 241, 0.4);
+}
+
+.custom-perms-title {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.custom-perms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.45rem;
+}
+
+.perm-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.invited-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.invited-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  font-size: 0.8rem;
+}
+
+.chip-remove {
+  border: none;
+  background: transparent;
+  color: #ef4444;
+  font-weight: 700;
+  cursor: pointer;
+}

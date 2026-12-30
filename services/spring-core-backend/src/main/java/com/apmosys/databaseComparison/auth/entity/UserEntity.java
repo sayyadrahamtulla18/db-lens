@@ -44,6 +44,18 @@ public class UserEntity {
     @Builder.Default
     private String role = "user";
 
+    @Column(name = "custom_permissions", columnDefinition = "TEXT")
+    private String customPermissions;
+
+    @Column(name = "allowed_project_ids", columnDefinition = "TEXT")
+    private String allowedProjectIds;
+
+    @Column(name = "display_name", length = 100)
+    private String displayName;
+
+    @Column(name = "avatar_url", columnDefinition = "TEXT")
+    private String avatarUrl;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

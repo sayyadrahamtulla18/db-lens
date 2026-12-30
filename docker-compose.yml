@@ -88,10 +88,13 @@ services:
       - DBLENS_JWT_SECRET=${DBLENS_JWT_SECRET:-dblens-super-secret-key-prod-2026}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-dblens}:${POSTGRES_PASSWORD:-dblens_secure_pass}@postgres-db:5432/${POSTGRES_DB:-dblens}
       - DBLENS_EXPORTS_DIR=/app/exports
+      - DBLENS_AVATARS_DIR=/app/uploads/avatars
+      - DBLENS_CHAT_UPLOADS_DIR=/app/uploads/chat
       - REDIS_URL=redis://redis:6379/0
       - DBLENS_TRUSTED_PROXIES=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     volumes:
       - python-engine-exports:/app/exports
+      - python-engine-uploads:/app/uploads
     depends_on:
       redis:
         condition: service_healthy
@@ -153,4 +156,5 @@ volumes:
   postgres-data:
   redis-data:
   python-engine-exports:
+  python-engine-uploads:
 

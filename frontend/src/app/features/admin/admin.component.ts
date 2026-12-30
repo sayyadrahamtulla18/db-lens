@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { AdminService } from '../../core/services/admin.service';
 import { AuthService } from '../../core/services/auth.service';
-import { User, AdminStats, AdminCreateUserRequest } from '../../core/models/auth.models';
+import { User, AdminStats, AdminCreateUserRequest, AdminProjectSummary, RBAC_PERMISSION_OPTIONS } from '../../core/models/auth.models';
 import { SanitizeInputDirective } from '../../core/directives/sanitize-input.directive';
 
 @Component({
@@ -20,9 +20,11 @@ export class AdminComponent implements OnInit {
 
   users: User[] = [];
   filteredUsers: User[] = [];
+  allProjects: AdminProjectSummary[] = [];
   stats: AdminStats | null = null;
   loading: boolean = false;
   submitting: boolean = false;
+  readonly permissionOptions = RBAC_PERMISSION_OPTIONS;
 
   searchQuery: string = '';
   roleFilter: string = 'ALL';
@@ -35,8 +37,15 @@ export class AdminComponent implements OnInit {
     username: '',
     email: '',
     password: '',
-    role: 'engineer'
+    role: 'user'
   };
+
+  editingUser: User | null = null;
+  editUsername: string = '';
+  editEmail: string = '';
+  editRole: string = 'user';
+  editCustomPermissions: string[] = [];
+  editAllowedProjectIds: number[] = [];
 
   userToDelete: User | null = null;
 
@@ -53,6 +62,11 @@ export class AdminComponent implements OnInit {
     this.adminService.getStats().subscribe({
       next: (s) => this.stats = s,
       error: (err) => console.error('Failed to fetch stats:', err)
+    });
+
+    this.adminService.getProjects().subscribe({
+      next: (projs) => this.allProjects = projs || [],
+      error: () => {}
     });
 
     this.adminService.getUsers().subscribe({
@@ -88,9 +102,6 @@ export class AdminComponent implements OnInit {
     const r = (role || 'user').toLowerCase();
     switch (r) {
       case 'admin': return 'role-admin';
-      case 'engineer': return 'role-engineer';
-      case 'analyst': return 'role-analyst';
-      case 'auditor': return 'role-auditor';
       default: return 'role-user';
     }
   }
@@ -118,9 +129,97 @@ export class AdminComponent implements OnInit {
       username: '',
       email: '',
       password: '',
-      role: 'engineer'
+      role: 'user'
     };
     this.showCreateModal = true;
+  }
+
+  toggleNewPermission(key: string): void {
+    const list = this.newUser.custom_permissions || [];
+    this.newUser.custom_permissions = list.includes(key)
+      ? list.filter(k => k !== key)
+      : [...list, key];
+  }
+
+  toggleNewProject(id: number): void {
+    const list = this.newUser.allowed_project_ids || [];
+    this.newUser.allowed_project_ids = list.includes(id)
+      ? list.filter(p => p !== id)
+      : [...list, id];
+  }
+
+  openAccessModal(user: User): void {
+    this.editingUser = user;
+    this.editUsername = user.username;
+    this.editEmail = user.email;
+    this.editRole = user.role || 'user';
+    this.editCustomPermissions = [...(user.custom_permissions || [])];
+    this.editAllowedProjectIds = [...(user.allowed_project_ids || [])];
+  }
+
+  closeAccessModal(): void {
+    this.editingUser = null;
+  }
+
+  toggleEditPermission(key: string): void {
+    this.editCustomPermissions = this.editCustomPermissions.includes(key)
+      ? this.editCustomPermissions.filter(k => k !== key)
+      : [...this.editCustomPermissions, key];
+  }
+
+  toggleEditProject(id: number): void {
+    this.editAllowedProjectIds = this.editAllowedProjectIds.includes(id)
+      ? this.editAllowedProjectIds.filter(p => p !== id)
+      : [...this.editAllowedProjectIds, id];
+  }
+
+  saveUserAccess(): void {
+    if (!this.editingUser) return;
+    const target = this.editingUser;
+    const uname = this.editUsername.trim();
+    const uemail = this.editEmail.trim();
+    if (!uname || !uemail) {
+      this.showAlert('Username and email are required.', 'error');
+      return;
+    }
+
+    this.submitting = true;
+    const identityChanged = uname !== target.username || uemail !== target.email;
+    const roleChanged = this.editRole !== (target.role || 'user');
+
+    const finishRoleUpdate = () => {
+      if (!roleChanged) {
+        this.submitting = false;
+        this.editingUser = null;
+        this.showAlert(`Updated user details for ${uname}.`, 'success');
+        this.loadData();
+        return;
+      }
+      this.adminService.updateUserRole(target.id, this.editRole).subscribe({
+        next: () => {
+          this.submitting = false;
+          this.editingUser = null;
+          this.showAlert(`Updated user details and role for ${uname}.`, 'success');
+          this.loadData();
+        },
+        error: (err) => {
+          this.submitting = false;
+          this.showAlert(err?.error?.detail || 'Failed to update user role.', 'error');
+        }
+      });
+    };
+
+    if (identityChanged) {
+      this.adminService.updateUserIdentity(target.id, uname, uemail).subscribe({
+        next: () => finishRoleUpdate(),
+        error: (err) => {
+          this.submitting = false;
+          this.showAlert(err?.error?.detail || 'Failed to update username or email.', 'error');
+        }
+      });
+    } else {
+      finishRoleUpdate();
+    }
   }
 
   closeCreateModal(): void {

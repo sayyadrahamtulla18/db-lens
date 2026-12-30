@@ -77,9 +77,16 @@ def init_db():
                 email VARCHAR(255) UNIQUE NOT NULL,
                 hashed_password VARCHAR(255) NOT NULL,
                 role VARCHAR(30) NOT NULL DEFAULT 'user',
+                custom_permissions TEXT,
+                allowed_project_ids TEXT,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             );
         """)
+        cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_permissions TEXT;")
+        cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS allowed_project_ids TEXT;")
+        cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(100);")
+        cursor.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT;")
+        cursor.execute("UPDATE users SET role = 'user' WHERE LOWER(role) NOT IN ('admin', 'user');")
 
         # Projects Table
         cursor.execute("""
@@ -97,6 +104,83 @@ def init_db():
             );
         """)
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);")
+
+        # Project Members (Per-Project Group RBAC)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS project_members (
+                id BIGSERIAL PRIMARY KEY,
+                project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                project_role VARCHAR(30) NOT NULL DEFAULT 'viewer',
+                permissions TEXT,
+                invited_by BIGINT REFERENCES users(id) ON DELETE SET NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE (project_id, user_id)
+            );
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_project_members_project_id ON project_members(project_id);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_project_members_user_id ON project_members(user_id);")
+
+        # Project Team Chat & Activity Messages
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS project_messages (
+                id BIGSERIAL PRIMARY KEY,
+                project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                sender_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+                message_type VARCHAR(20) NOT NULL DEFAULT 'text',
+                body TEXT,
+                attachment_name VARCHAR(255),
+                attachment_path TEXT,
+                attachment_size_bytes BIGINT,
+                attachment_mime VARCHAR(120),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_project_messages_project_id ON project_messages(project_id, id DESC);")
+
+        # Individual 1-on-1 Direct Messages
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS direct_messages (
+                id BIGSERIAL PRIMARY KEY,
+                sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                recipient_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                message_type VARCHAR(20) NOT NULL DEFAULT 'text',
+                body TEXT,
+                attachment_name VARCHAR(255),
+                attachment_path TEXT,
+                attachment_size_bytes BIGINT,
+                attachment_mime VARCHAR(120),
+                is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_direct_messages_pair ON direct_messages(sender_id, recipient_id, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_direct_messages_unread ON direct_messages(recipient_id, is_read);")
+
+        # User Notifications (Project Events + Project Join/Invite Requests)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_notifications (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                project_id BIGINT REFERENCES projects(id) ON DELETE CASCADE,
+                kind VARCHAR(30) NOT NULL DEFAULT 'project_event',
+                title VARCHAR(200) NOT NULL,
+                message TEXT NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'info',
+                task_key VARCHAR(120),
+                progress INTEGER NOT NULL DEFAULT 100,
+                duration_ms DOUBLE PRECISION,
+                is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                route VARCHAR(255),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+        cursor.execute("ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS task_key VARCHAR(120);")
+        cursor.execute("ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS progress INTEGER NOT NULL DEFAULT 100;")
+        cursor.execute("ALTER TABLE user_notifications ADD COLUMN IF NOT EXISTS duration_ms DOUBLE PRECISION;")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_user ON user_notifications(user_id, id DESC);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_unread ON user_notifications(user_id, is_read);")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_notifications_task_key ON user_notifications(task_key);")
 
         # DB Dumps Table
         cursor.execute("""

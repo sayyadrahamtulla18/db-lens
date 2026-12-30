@@ -11,9 +11,6 @@ import java.util.Locale;
  */
 public enum UserRole {
     ADMIN("admin"),
-    ENGINEER("engineer"),
-    ANALYST("analyst"),
-    AUDITOR("auditor"),
     USER("user");
 
     private final String value;
@@ -40,6 +37,6 @@ public enum UserRole {
                 .findFirst()
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
-                        "Invalid role '" + rawRole + "'. Permitted roles: admin, analyst, auditor, engineer, user"));
+                        "Invalid role '" + rawRole + "'. Permitted global roles: admin, user"));
     }
 }

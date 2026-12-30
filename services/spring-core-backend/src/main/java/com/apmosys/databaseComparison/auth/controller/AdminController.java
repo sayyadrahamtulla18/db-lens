@@ -1,7 +1,9 @@
 package com.apmosys.databaseComparison.auth.controller;
 
 import com.apmosys.databaseComparison.auth.dto.AdminCreateUserRequest;
+import com.apmosys.databaseComparison.auth.dto.AdminProjectSummary;
 import com.apmosys.databaseComparison.auth.dto.AdminStatsResponse;
+import com.apmosys.databaseComparison.auth.dto.AdminUpdateUserRequest;
 import com.apmosys.databaseComparison.auth.dto.RoleUpdateRequest;
 import com.apmosys.databaseComparison.auth.dto.UserResponse;
 import com.apmosys.databaseComparison.auth.entity.UserEntity;
@@ -42,17 +44,34 @@ public class AdminController {
         return adminUserService.listUsers();
     }
 
+    @GetMapping("/projects")
+    public List<AdminProjectSummary> listProjects() {
+        return adminUserService.listAllProjects();
+    }
+
     @PostMapping("/users")
     @ResponseStatus(HttpStatus.CREATED)
     public UserResponse createUser(@Valid @RequestBody AdminCreateUserRequest request) {
         return adminUserService.createUser(request);
     }
 
+    @PutMapping("/users/{userId}")
+    public UserResponse updateUserIdentity(
+            @PathVariable Long userId,
+            @Valid @RequestBody AdminUpdateUserRequest request) {
+        return adminUserService.updateUserIdentity(userId, request);
+    }
+
     @PutMapping("/users/{userId}/role")
     public UserResponse updateUserRole(
             @PathVariable Long userId,
             @Valid @RequestBody RoleUpdateRequest request) {
-        return adminUserService.updateUserRole(userId, request.role());
+        return adminUserService.updateUserRole(
+                userId,
+                request.role(),
+                request.custom_permissions(),
+                request.allowed_project_ids()
+        );
     }
 
     @DeleteMapping("/users/{userId}")

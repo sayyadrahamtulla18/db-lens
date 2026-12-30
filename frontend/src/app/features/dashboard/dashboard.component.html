@@ -74,6 +74,7 @@
                 </td>
                 <td class="action-col-cell">
                   <button 
+                    *ngIf="canProject(p, 'run_scan')"
                     type="button" 
                     class="btn-action btn-action-scan" 
                     (click)="openRescanModal(p)"
@@ -85,6 +86,16 @@
                   </button>
                 </td>
                 <td class="action-col-cell">
+                  <button
+                    *ngIf="canProject(p, 'manage_members')"
+                    type="button"
+                    class="btn-action btn-action-history"
+                    (click)="openTeamModal(p)"
+                    title="Manage Project Team & Permissions"
+                    style="margin-right: 4px;"
+                  >
+                    👥 Team
+                  </button>
                   <button 
                     type="button" 
                     class="btn-action btn-action-history" 
@@ -96,6 +107,7 @@
                 </td>
                 <td class="action-col-cell">
                   <button 
+                    *ngIf="canProject(p, 'delete_project')"
                     type="button" 
                     class="btn-action btn-action-delete" 
                     (click)="openDeleteProjectModal(p)"
@@ -483,6 +495,108 @@
               <span *ngIf="!isDeletingReport">🗑️</span>
               {{ isDeletingReport ? 'Purging Run...' : 'Yes, Delete Scan Run' }}
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Manage Project Team & Permissions Modal -->
+      <div class="modal-backdrop" *ngIf="teamProject" (click)="closeTeamModal()">
+        <div class="modal-dialog modal-lg" (click)="$event.stopPropagation()" style="max-width: 720px; width: 95%;">
+          <div class="modal-header">
+            <div>
+              <h3>👥 Team &amp; Permissions — {{ teamProject.name }}</h3>
+              <p style="margin: 2px 0 0; font-size: 0.82rem; color: #64748b;">
+                Invite users and configure their access privileges for this project.
+              </p>
+            </div>
+            <button type="button" class="btn-modal-close" (click)="closeTeamModal()">✕</button>
+          </div>
+
+          <div class="modal-body" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div *ngIf="teamError" class="danger-error-banner">⚠️ {{ teamError }}</div>
+
+            <!-- Invite Member Row -->
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <div style="position: relative; flex: 1; min-width: 200px;">
+                <input
+                  type="text"
+                  [(ngModel)]="teamUserQuery"
+                  (ngModelChange)="searchTeamUsers()"
+                  (focus)="searchTeamUsers()"
+                  placeholder="Search user to invite..."
+                  class="search-input"
+                  style="width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1;"
+                />
+                <div *ngIf="teamSearchResults.length > 0" style="position: absolute; top: 100%; left: 0; right: 0; background: var(--bg-card, #fff); border: 1px solid #cbd5e1; border-radius: 8px; z-index: 20; max-height: 160px; overflow-y: auto;">
+                  <button
+                    type="button"
+                    *ngFor="let u of teamSearchResults"
+                    (click)="pickTeamUser(u)"
+                    style="width: 100%; text-align: left; padding: 6px 10px; border: none; background: transparent; color: inherit; cursor: pointer; display: flex; justify-content: space-between;"
+                  >
+                    <strong>{{ u.username }}</strong>
+                    <span style="font-size: 0.78rem; color: #64748b;">{{ u.email }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <select [(ngModel)]="teamInviteRole" style="padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1;">
+                <option *ngFor="let r of projectRoleOptions" [value]="r.key">{{ r.label }}</option>
+              </select>
+
+              <button type="button" class="btn btn-primary" (click)="inviteToTeam()" [disabled]="!teamSelectedUser">
+                + Invite
+              </button>
+            </div>
+
+            <div *ngIf="teamInviteRole === 'custom'" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px; padding: 8px; border: 1px dashed #6366f1; border-radius: 8px;">
+              <label *ngFor="let perm of projectPermissionOptions" style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer;">
+                <input type="checkbox" [checked]="teamCustomPerms.includes(perm.key)" (change)="toggleTeamInvitePerm(perm.key)" />
+                <span>{{ perm.label }}</span>
+              </label>
+            </div>
+
+            <!-- Members List -->
+            <div *ngIf="isLoadingTeam">Loading team members...</div>
+            <div *ngIf="!isLoadingTeam" style="display: flex; flex-direction: column; gap: 8px;">
+              <div *ngFor="let m of teamMembers" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border-light, #e2e8f0); border-radius: 10px;">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                  <img *ngIf="m.avatar_url" [src]="m.avatar_url" alt="" style="width: 32px; height: 32px; border-radius: 50%; object-fit: cover;" />
+                  <div *ngIf="!m.avatar_url" style="width: 32px; height: 32px; border-radius: 50%; background: #2563eb; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700;">
+                    {{ m.username.charAt(0).toUpperCase() }}
+                  </div>
+                  <div>
+                    <div style="font-weight: 700; font-size: 0.88rem;">{{ m.display_name || m.username }} <span style="font-weight: 500; color: #64748b;">({{ m.email }})</span></div>
+                    <div style="font-size: 0.76rem; color: #4f46e5; font-weight: 700;">{{ m.project_role | uppercase }}</div>
+                  </div>
+                </div>
+
+                <div style="display: flex; gap: 6px;" *ngIf="m.project_role !== 'owner'">
+                  <button type="button" class="btn-action btn-action-history" (click)="startEditMember(m)">✏️ Edit</button>
+                  <button type="button" class="btn-action btn-action-delete" (click)="removeTeamMember(m)">✕</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Edit Member Inline Panel -->
+            <div *ngIf="editingMember" style="padding: 10px; border-radius: 10px; border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.05); display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <strong>Edit Access for {{ editingMember.username }}</strong>
+                <select [(ngModel)]="editMemberRole" style="padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1;">
+                  <option *ngFor="let r of projectRoleOptions" [value]="r.key">{{ r.label }}</option>
+                </select>
+              </div>
+              <div *ngIf="editMemberRole === 'custom'" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px;">
+                <label *ngFor="let perm of projectPermissionOptions" style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer;">
+                  <input type="checkbox" [checked]="editMemberPerms.includes(perm.key)" (change)="toggleEditMemberPerm(perm.key)" />
+                  <span>{{ perm.label }}</span>
+                </label>
+              </div>
+              <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                <button type="button" class="btn-cancel-custom" (click)="editingMember = null">Cancel</button>
+                <button type="button" class="btn btn-primary" (click)="saveMemberPermissions()">Save</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>

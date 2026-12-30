@@ -27,8 +27,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy application source code
 COPY app/ ./app/
 
-# Create runtime directories for data and exports
-RUN mkdir -p /app/data /app/exports
+# Create runtime directories for data, exports, avatars, and chat uploads
+RUN mkdir -p /app/data /app/exports /app/uploads/avatars /app/uploads/chat
 
 EXPOSE 8000
 

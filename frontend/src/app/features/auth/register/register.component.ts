@@ -41,7 +41,7 @@ import { SanitizeInputDirective } from '../../../core/directives/sanitize-input.
           <form [formGroup]="registerForm" (ngSubmit)="onSubmit()">
             <div class="form-group">
               <label for="username">Username</label>
-              <input id="username" type="text" formControlName="username" placeholder="john_doe" maxlength="50" autocomplete="username">
+              <input id="username" type="text" formControlName="username" placeholder="Enter username" maxlength="50" autocomplete="username">
               <span *ngIf="registerForm.get('username')?.touched && registerForm.get('username')?.invalid" class="field-error">
                 Username must be at least 3 characters.
               </span>
@@ -49,7 +49,7 @@ import { SanitizeInputDirective } from '../../../core/directives/sanitize-input.
 
             <div class="form-group">
               <label for="email">Work Email</label>
-              <input id="email" type="email" formControlName="email" placeholder="john@example.com" maxlength="255" autocomplete="email">
+              <input id="email" type="email" formControlName="email" placeholder="Enter work email" maxlength="255" autocomplete="email">
               <span *ngIf="registerForm.get('email')?.touched && registerForm.get('email')?.invalid" class="field-error">
                 Please enter a valid email address.
               </span>

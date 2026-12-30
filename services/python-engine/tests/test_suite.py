@@ -365,6 +365,7 @@ def test_api_rate_limit_headers_and_429(monkeypatch):
 
     # 2. Verify 429 enforcement when threshold is exceeded (isolated from shared Redis state)
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)
 
@@ -387,6 +388,7 @@ def test_rate_limit_ignores_forwarded_for_from_untrusted_peer(monkeypatch):
     from app.middleware.rate_limit import ApiRateLimitMiddleware
 
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)
 
@@ -408,6 +410,7 @@ def test_rate_limit_honours_forwarded_for_from_trusted_proxy(monkeypatch):
     from app.middleware.rate_limit import ApiRateLimitMiddleware
 
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)
 
@@ -420,3 +423,75 @@ def test_rate_limit_honours_forwarded_for_from_trusted_proxy(monkeypatch):
     for i in range(3):
         response = client.get("/api/ping", headers={"X-Forwarded-For": f"198.51.100.{i}"})
         assert response.status_code == 200
+
+
+def test_import_sql_dump_dry_run_and_live(monkeypatch):
+    import json
+    from app.engine.dump_engine import import_sql_dump
+
+    sample_sql = """
+    -- Header comment
+    CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(100));
+    INSERT INTO users (id, name) VALUES (1, 'Alice');
+    """
+    cfg = {"engine": "postgresql", "host": "localhost", "port": 5432, "database": "target_db", "username": "postgres"}
+
+    # 1. Dry-run should parse statements without executing
+    dry_res = import_sql_dump(sample_sql, cfg, dry_run=True)
+    assert dry_res["success"] is True
+    assert dry_res["dry_run"] is True
+    assert dry_res["total_statements"] == 2
+    assert dry_res["executed_count"] == 0
+    assert len(dry_res["execution_log"]) == 2
+
+    # 2. Live execution via mocked adapter
+    executed = []
+
+    class DummyAdapter:
+        def execute_statement(self, sql, dry_run=True):
+            executed.append(sql)
+            return {"success": True, "dry_run": False, "rows_affected": 1, "duration_ms": 2.5, "sql": sql}
+
+    monkeypatch.setattr("app.engine.dump_engine.get_adapter", lambda *args, **kwargs: DummyAdapter())
+    live_res = import_sql_dump(sample_sql, cfg, dry_run=False)
+    assert live_res["success"] is True
+    assert live_res["executed_count"] == 2
+    assert live_res["failed_count"] == 0
+    assert live_res["rows_affected"] == 2
+    assert len(executed) == 2
+
+    # 3. API route safety guard & dry-run upload (mock auth dependency so no live Postgres needed)
+    from app.main import app as fastapi_app
+    from app.auth import get_optional_current_user
+
+    fastapi_app.dependency_overrides[get_optional_current_user] = lambda: {"id": 1, "username": "test"}
+    try:
+        bad_confirm = client.post(
+            "/api/dumps/import",
+            data={
+                "target_config": json.dumps(cfg),
+                "sql_content": sample_sql,
+                "dry_run": "false",
+                "stop_on_error": "true",
+                "target_db_confirmation": "wrong_db",
+            },
+        )
+        assert bad_confirm.status_code == 400
+        assert "Safety verification failed" in bad_confirm.json()["detail"]
+
+        # 4. API route succeeds on dry_run with uploaded .sql file
+        ok_upload = client.post(
+            "/api/dumps/import",
+            data={
+                "target_config": json.dumps(cfg),
+                "dry_run": "true",
+                "stop_on_error": "true",
+            },
+            files={"file": ("backup.sql", sample_sql.encode("utf-8"), "application/sql")},
+        )
+        assert ok_upload.status_code == 200
+        body = ok_upload.json()
+        assert body["success"] is True
+        assert body["total_statements"] == 2
+    finally:
+        fastapi_app.dependency_overrides.pop(get_optional_current_user, None)

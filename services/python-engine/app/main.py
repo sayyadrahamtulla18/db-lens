@@ -12,6 +12,10 @@ from app.routes.migrations import router as migrations_router
 from app.routes.reports import router as reports_router
 from app.routes.dumps import router as dumps_router
 from app.routes.jobs import router as jobs_router
+from app.routes.project_members import router as project_members_router
+from app.routes.profile import router as profile_router
+from app.routes.chat import router as chat_router
+from app.routes.notifications import router as notifications_router
 from app.middleware.rate_limit import ApiRateLimitMiddleware
 
 logging.basicConfig(
@@ -54,6 +58,10 @@ app.include_router(migrations_router)
 app.include_router(reports_router)
 app.include_router(dumps_router)
 app.include_router(jobs_router)
+app.include_router(project_members_router)
+app.include_router(profile_router)
+app.include_router(chat_router)
+app.include_router(notifications_router)
 
 
 @app.get("/api/health", tags=["System"])

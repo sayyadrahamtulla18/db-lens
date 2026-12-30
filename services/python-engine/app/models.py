@@ -97,6 +97,13 @@ class DBPair(BaseModel):
     target_config: DatabaseConfig
 
 
+class ProjectMemberInviteInput(BaseModel):
+    user_id: Optional[int] = None
+    username_or_email: Optional[str] = None
+    project_role: str = Field(default="viewer")
+    permissions: Optional[List[str]] = None
+
+
 class ProjectCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=150)
     description: Optional[str] = Field(default=None, max_length=500)
@@ -107,6 +114,8 @@ class ProjectCreateRequest(BaseModel):
     target_config: Optional[DatabaseConfig] = None
     # New: multiple DB pairs
     db_pairs: Optional[List[DBPair]] = Field(default=None, description="Multiple source→target DB pairs under one project")
+    # Optional team member invites created alongside the project
+    members: Optional[List[ProjectMemberInviteInput]] = Field(default=None)
 
 
 class ProjectResponse(BaseModel):
@@ -124,6 +133,8 @@ class ProjectResponse(BaseModel):
     status: Optional[str] = None
     last_run: Optional[str] = None
     scan_count: Optional[int] = 0
+    my_project_role: Optional[str] = None
+    my_permissions: Optional[List[str]] = None
 
 
 # ==================== DB Dump Models ====================
@@ -192,3 +203,37 @@ class MigrationExecuteRequest(BaseModel):
 
     def get_statements(self) -> List[str]:
         return self.statements or self.selected_statements or []
+
+
+# ==================== Dump Import Models ====================
+
+class DumpImportByIdRequest(BaseModel):
+    target_config: DatabaseConfig
+    dry_run: bool = True
+    stop_on_error: bool = True
+    target_db_confirmation: Optional[str] = ""
+
+
+class DumpImportLogItem(BaseModel):
+    index: int
+    success: bool
+    dry_run: bool
+    statement: str
+    rows_affected: int = 0
+    duration_ms: float = 0.0
+    error: Optional[str] = None
+    message: str
+
+
+class DumpImportResponse(BaseModel):
+    success: bool
+    dry_run: bool
+    target_engine: str
+    target_database: str
+    total_statements: int
+    executed_count: int
+    failed_count: int
+    rows_affected: int
+    duration_ms: float
+    execution_log: List[DumpImportLogItem]
+    truncated_log: bool = False

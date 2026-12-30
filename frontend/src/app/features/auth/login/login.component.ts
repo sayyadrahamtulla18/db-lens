@@ -45,7 +45,7 @@ import { SanitizeInputDirective } from '../../../core/directives/sanitize-input.
                 id="username" 
                 type="text" 
                 formControlName="username_or_email" 
-                placeholder="admin or admin@dblens.io"
+                placeholder="Enter username or email"
                 maxlength="255"
                 autocomplete="username"
               >
@@ -60,7 +60,7 @@ import { SanitizeInputDirective } from '../../../core/directives/sanitize-input.
                 id="password" 
                 type="password" 
                 formControlName="password" 
-                placeholder="admin123"
+                placeholder="Enter password"
                 maxlength="128"
                 autocomplete="current-password"
               >
@@ -77,11 +77,6 @@ import { SanitizeInputDirective } from '../../../core/directives/sanitize-input.
           <div class="auth-footer">
             <span>Don't have an account? </span>
             <a routerLink="/auth/register">Create one now</a>
-          </div>
-
-          <div class="demo-box">
-            <strong>Default Demo Credentials:</strong><br>
-            Username: <code>admin</code> | Password: <code>admin123</code>
           </div>
         </div>
       </div>
@@ -319,8 +314,8 @@ export class LoginComponent implements OnInit {
   errorMessage = '';
 
   loginForm = this.fb.group({
-    username_or_email: ['admin', [Validators.required]],
-    password: ['admin123', [Validators.required]]
+    username_or_email: ['', [Validators.required]],
+    password: ['', [Validators.required]]
   });
 
   ngOnInit(): void {

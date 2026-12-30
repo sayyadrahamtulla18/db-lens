@@ -5,8 +5,10 @@ from fastapi import APIRouter, HTTPException, Depends
 from app.models import MigrationGenerateRequest, MigrationExecuteRequest
 from app.adapters.factory import get_adapter
 from app.engine.migration_generator import generate_migration_plan
-from app.auth import get_optional_current_user
+from app.auth import get_optional_current_user, require_project_permission
 from app.database import get_db
+from app.routes.chat import record_project_event
+from app.routes.notifications import notify_project_members
 
 logger = logging.getLogger("dblens.migrations")
 router = APIRouter(tags=["Migration Execution"])
@@ -75,6 +77,13 @@ def execute_migration(req: MigrationExecuteRequest, current_user: dict = Depends
     if not target_cfg:
         raise HTTPException(status_code=400, detail="Missing target database configuration")
 
+    if project_id:
+        require_project_permission(
+            current_user,
+            project_id,
+            "migration_dry_run" if req.dry_run else "migration_execute",
+        )
+
     # Safety Guard: Confirmation must match target database or schema name
     target_db_name = target_cfg.get("database") or target_cfg.get("schema") or ""
     if not req.dry_run and req.target_db_confirmation and req.target_db_confirmation.strip().upper() != target_db_name.strip().upper():
@@ -138,6 +147,22 @@ def execute_migration(req: MigrationExecuteRequest, current_user: dict = Depends
             conn.commit()
     except Exception as e:
         logger.warning(f"Failed to record migration history: {e}")
+
+    if project_id:
+        actor = current_user.get("username", "User") if current_user else "System"
+        mode = "Dry-Run" if req.dry_run else "Live Migration"
+        record_project_event(
+            project_id,
+            current_user["id"] if current_user else None,
+            f"{actor} ran {mode} on {target_db_name}: {executed_count} succeeded, {failed_count} failed.",
+        )
+        notify_project_members(
+            project_id=project_id,
+            title=f"{mode} {'Failed' if failed_count > 0 else 'Completed'}",
+            message=f"{actor} ran {mode} on {target_db_name}: {executed_count} succeeded, {failed_count} failed.",
+            status="failed" if failed_count > 0 else "completed",
+            route=f"/execution/{req.report_id or 1}",
+        )
 
     return {
         "history_id": history_id,

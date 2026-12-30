@@ -1,8 +1,8 @@
     <div class="wizard-container">
       <div class="wizard-head">
-        <div class="eyebrow">STEP {{ currentStep }} OF 4</div>
+        <div class="eyebrow">STEP {{ currentStep }} OF 5</div>
         <h1>New Database Comparison Project</h1>
-        <p class="subtitle">Set up connection endpoints, verify reachability, and trigger cross-database analysis.</p>
+        <p class="subtitle">Set up connection endpoints, invite your team with granular permissions, and trigger cross-database analysis.</p>
       </div>
 
       <!-- Stepper Progress Header -->
@@ -27,6 +27,12 @@
 
         <div class="step-node" [class.active]="currentStep === 4" [class.completed]="currentStep > 4" (click)="goToStep(4)">
           <div class="node-number">4</div>
+          <div class="node-label">Invite Team</div>
+        </div>
+        <div class="step-line" [class.filled]="currentStep > 4"></div>
+
+        <div class="step-node" [class.active]="currentStep === 5" [class.completed]="currentStep > 5" (click)="goToStep(5)">
+          <div class="node-number">5</div>
           <div class="node-label">Scan Scope</div>
         </div>
       </div>
@@ -196,16 +202,95 @@
           <div class="step-actions">
             <button class="btn btn-secondary" (click)="prevStep()">⬅ Back</button>
             <button class="btn btn-primary" (click)="nextStep()">
+              Next: Invite Team ➔
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 4: Invite Team Members & Access Control -->
+      <div class="wizard-step-content" *ngIf="currentStep === 4">
+        <div class="step-card">
+          <h3>Step 4: Invite Team &amp; Project Access Control</h3>
+          <p class="text-muted">Invite teammates to this project group and define what each member can view, export, or execute (optional).</p>
+
+          <div class="team-invite-panel" style="margin-top: 0.5rem;">
+            <div class="invite-controls">
+              <div class="invite-search-wrap">
+                <input
+                  type="text"
+                  [(ngModel)]="userSearchQuery"
+                  (ngModelChange)="onUserSearch()"
+                  (focus)="onUserSearch()"
+                  placeholder="Search user by username or email..."
+                  class="form-control"
+                />
+                <div class="user-suggest-list" *ngIf="searchedUsers.length > 0">
+                  <button
+                    type="button"
+                    class="user-suggest-item"
+                    *ngFor="let u of searchedUsers"
+                    (click)="selectInviteUser(u)"
+                  >
+                    <strong>{{ u.username }}</strong>
+                    <span>{{ u.email }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <select [(ngModel)]="inviteRole" class="form-control invite-role-select">
+                <option *ngFor="let r of projectRoleOptions" [value]="r.key">
+                  {{ r.label }} — {{ r.description }}
+                </option>
+              </select>
+
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="addInvitedMember()"
+                [disabled]="!selectedInviteUser"
+              >
+                + Add to Group
+              </button>
+            </div>
+
+            <div class="custom-perms-box" *ngIf="inviteRole === 'custom'">
+              <label class="custom-perms-title">Select Custom Permissions for this Member:</label>
+              <div class="custom-perms-grid">
+                <label class="perm-check" *ngFor="let p of projectPermissionOptions">
+                  <input
+                    type="checkbox"
+                    [checked]="inviteCustomPermissions.includes(p.key)"
+                    (change)="toggleInvitePermission(p.key)"
+                  />
+                  <span>{{ p.label }}</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="invited-list" *ngIf="invitedMembers.length > 0">
+              <div class="invited-chip" *ngFor="let m of invitedMembers">
+                <span>
+                  <strong>{{ m.username }}</strong> ({{ m.project_role | uppercase }})
+                </span>
+                <button type="button" class="chip-remove" (click)="removeInvitedMember(m.user_id)">✕</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="step-actions">
+            <button class="btn btn-secondary" (click)="prevStep()">⬅ Back</button>
+            <button class="btn btn-primary" (click)="nextStep()">
               Next: Select Scope ➔
             </button>
           </div>
         </div>
       </div>
 
-      <!-- Step 4: Comparison Scope Selector -->
-      <div class="wizard-step-content" *ngIf="currentStep === 4">
+      <!-- Step 5: Comparison Scope Selector -->
+      <div class="wizard-step-content" *ngIf="currentStep === 5">
         <div class="step-card">
-          <h3>Step 4: Comparison Scope Selector</h3>
+          <h3>Step 5: Comparison Scope Selector</h3>
           <p class="text-muted">Choose the inspection granularity for the comparison engine.</p>
 
           <div class="scope-grid">
@@ -234,6 +319,76 @@
               </div>
               <h4>Full Deep Scan</h4>
               <p>Executes deep schema diffing plus row-level checksum and cell mismatch inspection across all tables.</p>
+            </div>
+          </div>
+
+          <!-- Team & Access Control Invites -->
+          <div class="team-invite-panel">
+            <div class="team-invite-head">
+              <h4>👥 Invite Team Members &amp; Assign Project Permissions (Optional)</h4>
+              <p class="text-muted">Invite users to this project group and define what each member can access or execute.</p>
+            </div>
+
+            <div class="invite-controls">
+              <div class="invite-search-wrap">
+                <input
+                  type="text"
+                  [(ngModel)]="userSearchQuery"
+                  (ngModelChange)="onUserSearch()"
+                  (focus)="onUserSearch()"
+                  placeholder="Search user by username or email..."
+                  class="form-control"
+                />
+                <div class="user-suggest-list" *ngIf="searchedUsers.length > 0">
+                  <button
+                    type="button"
+                    class="user-suggest-item"
+                    *ngFor="let u of searchedUsers"
+                    (click)="selectInviteUser(u)"
+                  >
+                    <strong>{{ u.username }}</strong>
+                    <span>{{ u.email }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <select [(ngModel)]="inviteRole" class="form-control invite-role-select">
+                <option *ngFor="let r of projectRoleOptions" [value]="r.key">
+                  {{ r.label }} — {{ r.description }}
+                </option>
+              </select>
+
+              <button
+                type="button"
+                class="btn btn-secondary"
+                (click)="addInvitedMember()"
+                [disabled]="!selectedInviteUser"
+              >
+                + Add to Group
+              </button>
+            </div>
+
+            <div class="custom-perms-box" *ngIf="inviteRole === 'custom'">
+              <label class="custom-perms-title">Select Custom Permissions for this Member:</label>
+              <div class="custom-perms-grid">
+                <label class="perm-check" *ngFor="let p of projectPermissionOptions">
+                  <input
+                    type="checkbox"
+                    [checked]="inviteCustomPermissions.includes(p.key)"
+                    (change)="toggleInvitePermission(p.key)"
+                  />
+                  <span>{{ p.label }}</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="invited-list" *ngIf="invitedMembers.length > 0">
+              <div class="invited-chip" *ngFor="let m of invitedMembers">
+                <span>
+                  <strong>{{ m.username }}</strong> ({{ m.project_role | uppercase }})
+                </span>
+                <button type="button" class="chip-remove" (click)="removeInvitedMember(m.user_id)">✕</button>
+              </div>
             </div>
           </div>
 

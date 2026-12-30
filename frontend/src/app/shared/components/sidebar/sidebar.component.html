@@ -27,9 +27,10 @@
 
       <!-- Navigation Links -->
       <nav class="nav-menu">
-        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed()">WORKSPACE</div>
+        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed() && authService.hasAnyPermission(['dashboard', 'wizard', 'dumps', 'dump_import'])">WORKSPACE</div>
 
         <a 
+          *ngIf="authService.hasPermission('dashboard')"
           routerLink="/dashboard" 
           routerLinkActive="active" 
           class="nav-item" 
@@ -48,6 +49,7 @@
         </a>
 
         <a 
+          *ngIf="authService.hasPermission('wizard')"
           routerLink="/wizard/create" 
           routerLinkActive="active" 
           class="nav-item" 
@@ -69,8 +71,10 @@
         </a>
 
         <a 
+          *ngIf="authService.hasPermission('dumps')"
           routerLink="/dumps" 
           routerLinkActive="active" 
+          [routerLinkActiveOptions]="{ exact: true }"
           class="nav-item" 
           (click)="onNavClick()"
           [attr.data-tooltip]="'Take DB Dump'"
@@ -85,9 +89,29 @@
           <span class="nav-label" *ngIf="!sidebarService.isCollapsed()">Take DB Dump</span>
         </a>
 
-        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed()">SYNC & AUDIT</div>
+        <a 
+          *ngIf="authService.hasPermission('dump_import')"
+          routerLink="/dumps/import" 
+          routerLinkActive="active" 
+          [routerLinkActiveOptions]="{ exact: true }"
+          class="nav-item" 
+          (click)="onNavClick()"
+          [attr.data-tooltip]="'Import DB Dump'"
+        >
+          <span class="nav-icon-wrapper">
+            <svg class="nav-svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+          </span>
+          <span class="nav-label" *ngIf="!sidebarService.isCollapsed()">Import DB Dump</span>
+        </a>
+
+        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed() && authService.hasAnyPermission(['comparison', 'execution', 'execution_history'])">SYNC &amp; AUDIT</div>
 
         <a 
+          *ngIf="authService.hasPermission('comparison')"
           [routerLink]="['/comparison', 1]" 
           routerLinkActive="active" 
           class="nav-item" 
@@ -108,6 +132,7 @@
         </a>
 
         <a 
+          *ngIf="authService.hasAnyPermission(['execution', 'execution_history'])"
           [routerLink]="['/execution', 1]" 
           routerLinkActive="active" 
           class="nav-item" 
@@ -122,9 +147,10 @@
           <span class="nav-label" *ngIf="!sidebarService.isCollapsed()">Migration Execution</span>
         </a>
 
-        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed()">ADMINISTRATION</div>
+        <div class="nav-section-title" *ngIf="!sidebarService.isCollapsed() && authService.hasPermission('admin')">ADMINISTRATION</div>
 
         <a 
+          *ngIf="authService.hasPermission('admin')"
           routerLink="/admin" 
           routerLinkActive="active" 
           class="nav-item" 

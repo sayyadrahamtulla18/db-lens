@@ -3,8 +3,16 @@ import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ProjectService } from '../../core/services/project.service';
+import { AuthService } from '../../core/services/auth.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { StatusBadgeComponent } from '../../shared/components/status-badge/status-badge.component';
 import { Project, ComparisonRunSummary, PaginatedReports } from '../../core/models/project.models';
+import {
+  PROJECT_PERMISSION_OPTIONS,
+  PROJECT_ROLE_OPTIONS,
+  ProjectMember,
+  User
+} from '../../core/models/auth.models';
 import { SanitizeInputDirective } from '../../core/directives/sanitize-input.directive';
 
 @Component({
@@ -16,7 +24,26 @@ import { SanitizeInputDirective } from '../../core/directives/sanitize-input.dir
 })
 export class DashboardComponent implements OnInit {
   private projectService = inject(ProjectService);
+  private authService = inject(AuthService);
   private router = inject(Router);
+  private notificationService = inject(NotificationService);
+
+  readonly projectRoleOptions = PROJECT_ROLE_OPTIONS;
+  readonly projectPermissionOptions = PROJECT_PERMISSION_OPTIONS;
+
+  // Manage Project Team Modal state
+  teamProject: Project | null = null;
+  teamMembers: ProjectMember[] = [];
+  isLoadingTeam = false;
+  teamError = '';
+  teamUserQuery = '';
+  teamSearchResults: User[] = [];
+  teamSelectedUser: User | null = null;
+  teamInviteRole = 'engineer';
+  teamCustomPerms: string[] = ['diff_view', 'chat'];
+  editingMember: ProjectMember | null = null;
+  editMemberRole = 'viewer';
+  editMemberPerms: string[] = [];
 
   projects: Project[] = [];
   reports: ComparisonRunSummary[] = [];
@@ -254,6 +281,17 @@ export class DashboardComponent implements OnInit {
     this.rescanError = '';
     this.scanningProjectId = this.rescanProject.id;
 
+    const projectName = this.rescanProject.name;
+    const taskKey = `diff-${this.rescanProject.id}-${Date.now()}`;
+    const startTs = performance.now();
+    this.notificationService.startTaskNotification(
+      taskKey,
+      'DB Diff In Progress',
+      `Running ${this.rescanScope} comparison for "${projectName}"...`,
+      'diff',
+      '/dashboard',
+      25
+    );
     this.projectService.runComparison({
       projectId: this.rescanProject.id,
       scanType: this.rescanScope
@@ -266,6 +304,15 @@ export class DashboardComponent implements OnInit {
         this.loadProjects();
         this.loadPaginatedReports();
         this.loadWorkspaceSummaryStats();
+        this.notificationService.completeTaskNotification(
+          taskKey,
+          true,
+          'DB Diff Completed',
+          `Comparison scan for "${projectName}" finished successfully.`,
+          performance.now() - startTs,
+          'diff',
+          reportId ? `/comparison/${reportId}` : '/dashboard'
+        );
         if (reportId) {
           this.router.navigate(['/comparison', reportId]);
         }
@@ -273,7 +320,17 @@ export class DashboardComponent implements OnInit {
       error: (err) => {
         this.isRescanning = false;
         this.scanningProjectId = null;
-        this.rescanError = err?.error?.detail || err?.error?.message || 'Comparison scan failed. Please verify database connectivity.';
+        const msg = err?.error?.detail || err?.error?.message || 'Comparison scan failed. Please verify database connectivity.';
+        this.rescanError = msg;
+        this.notificationService.completeTaskNotification(
+          taskKey,
+          false,
+          'DB Diff Failed',
+          `"${projectName}": ${msg}`,
+          performance.now() - startTs,
+          'diff',
+          '/dashboard'
+        );
       }
     });
   }
@@ -381,5 +438,119 @@ export class DashboardComponent implements OnInit {
 
   deleteReport(reportId: number): void {
     this.openDeleteReportModal(reportId);
+  }
+
+  canProject(project: Project, perm: string): boolean {
+    return this.projectService.hasProjectPermission(project, perm);
+  }
+
+  openTeamModal(project: Project): void {
+    this.teamProject = project;
+    this.teamMembers = [];
+    this.teamError = '';
+    this.editingMember = null;
+    this.teamSelectedUser = null;
+    this.teamUserQuery = '';
+    this.isLoadingTeam = true;
+    this.projectService.getProjectMembers(project.id).subscribe({
+      next: (members) => {
+        this.isLoadingTeam = false;
+        this.teamMembers = members || [];
+      },
+      error: (err) => {
+        this.isLoadingTeam = false;
+        this.teamError = err?.error?.detail || 'Failed to load project members.';
+      }
+    });
+  }
+
+  closeTeamModal(): void {
+    this.teamProject = null;
+    this.editingMember = null;
+  }
+
+  searchTeamUsers(): void {
+    this.authService.searchUsers(this.teamUserQuery).subscribe({
+      next: (users) => {
+        const existingIds = new Set(this.teamMembers.map(m => m.user_id));
+        this.teamSearchResults = (users || []).filter(u => !existingIds.has(u.id));
+      },
+      error: () => {
+        this.teamSearchResults = [];
+      }
+    });
+  }
+
+  pickTeamUser(u: User): void {
+    this.teamSelectedUser = u;
+    this.teamUserQuery = `${u.username} (${u.email})`;
+    this.teamSearchResults = [];
+  }
+
+  toggleTeamInvitePerm(key: string): void {
+    this.teamCustomPerms = this.teamCustomPerms.includes(key)
+      ? this.teamCustomPerms.filter(k => k !== key)
+      : [...this.teamCustomPerms, key];
+  }
+
+  inviteToTeam(): void {
+    if (!this.teamProject || !this.teamSelectedUser) return;
+    this.teamError = '';
+    this.projectService.inviteProjectMember(this.teamProject.id, {
+      user_id: this.teamSelectedUser.id,
+      project_role: this.teamInviteRole,
+      permissions: this.teamInviteRole === 'custom' ? this.teamCustomPerms : undefined
+    }).subscribe({
+      next: (added) => {
+        this.teamMembers.push(added);
+        this.teamSelectedUser = null;
+        this.teamUserQuery = '';
+        this.notificationService.notifySuccess('Member Invited', `${added.username} added as ${added.project_role}.`, 'system');
+      },
+      error: (err) => {
+        this.teamError = err?.error?.detail || 'Failed to invite member.';
+      }
+    });
+  }
+
+  startEditMember(m: ProjectMember): void {
+    this.editingMember = m;
+    this.editMemberRole = m.project_role;
+    this.editMemberPerms = [...(m.permissions || [])];
+  }
+
+  toggleEditMemberPerm(key: string): void {
+    this.editMemberPerms = this.editMemberPerms.includes(key)
+      ? this.editMemberPerms.filter(k => k !== key)
+      : [...this.editMemberPerms, key];
+  }
+
+  saveMemberPermissions(): void {
+    if (!this.teamProject || !this.editingMember) return;
+    this.projectService.updateProjectMember(this.teamProject.id, this.editingMember.user_id, {
+      project_role: this.editMemberRole,
+      permissions: this.editMemberRole === 'custom' ? this.editMemberPerms : undefined
+    }).subscribe({
+      next: (updated) => {
+        this.teamMembers = this.teamMembers.map(m => m.user_id === updated.user_id ? updated : m);
+        this.editingMember = null;
+        this.notificationService.notifySuccess('Permissions Updated', `${updated.username} is now ${updated.project_role}.`, 'system');
+      },
+      error: (err) => {
+        this.teamError = err?.error?.detail || 'Failed to update member.';
+      }
+    });
+  }
+
+  removeTeamMember(m: ProjectMember): void {
+    if (!this.teamProject) return;
+    this.projectService.removeProjectMember(this.teamProject.id, m.user_id).subscribe({
+      next: () => {
+        this.teamMembers = this.teamMembers.filter(x => x.user_id !== m.user_id);
+      },
+      error: (err) => {
+        this.teamError = err?.error?.detail || 'Failed to remove member.';
+      }
+    });
   }
 }

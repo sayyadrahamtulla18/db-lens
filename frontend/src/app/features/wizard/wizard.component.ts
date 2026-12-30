@@ -3,8 +3,16 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ProjectService } from '../../core/services/project.service';
+import { AuthService } from '../../core/services/auth.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { ConnectionTesterComponent } from '../../shared/components/connection-tester/connection-tester.component';
 import { DatabaseConnection } from '../../core/models/schema.models';
+import {
+  PROJECT_PERMISSION_OPTIONS,
+  PROJECT_ROLE_OPTIONS,
+  ProjectMemberInvite,
+  User
+} from '../../core/models/auth.models';
 import { SanitizeInputDirective } from '../../core/directives/sanitize-input.directive';
 
 @Component({
@@ -16,7 +24,20 @@ import { SanitizeInputDirective } from '../../core/directives/sanitize-input.dir
 })
 export class WizardComponent {
   private projectService = inject(ProjectService);
+  private authService = inject(AuthService);
   private router = inject(Router);
+  private notificationService = inject(NotificationService);
+
+  readonly projectRoleOptions = PROJECT_ROLE_OPTIONS;
+  readonly projectPermissionOptions = PROJECT_PERMISSION_OPTIONS;
+
+  // Team & Access Control (Step 4)
+  userSearchQuery = '';
+  searchedUsers: User[] = [];
+  selectedInviteUser: User | null = null;
+  inviteRole = 'engineer';
+  inviteCustomPermissions: string[] = ['diff_view', 'chat'];
+  invitedMembers: ProjectMemberInvite[] = [];
 
   currentStep = 1;
   projectName = 'Heterogeneous Audit Pipeline';
@@ -101,7 +122,7 @@ export class WizardComponent {
   }
 
   nextStep(): void {
-    if (this.currentStep < 4) {
+    if (this.currentStep < 5) {
       this.currentStep++;
     }
   }
@@ -166,7 +187,7 @@ export class WizardComponent {
       ? this.projectTagsInput.split(',').map(t => t.trim()).filter(Boolean)
       : [];
 
-    // Save project with client, tags, description, and all multi DB pairs
+    // Save project with client, tags, description, DB pairs, and invited team members
     this.projectService.createProject({
       name: this.projectName,
       description: this.projectDescription,
@@ -174,7 +195,8 @@ export class WizardComponent {
       tags: tags.length ? tags : undefined,
       db_pairs: this.dbPairs as any,
       source: this.activePair.source_config,
-      target: this.activePair.target_config
+      target: this.activePair.target_config,
+      members: this.invitedMembers
     }).subscribe({
       next: (savedProject) => {
         // Run comparison for the selected active pair
@@ -188,14 +210,22 @@ export class WizardComponent {
           next: (res) => {
             this.isLaunching = false;
             const reportId = res.report_id || res.id || res.run_id || 1;
+            this.notificationService.notifySuccess(
+              'DB Diff Completed',
+              `Audit comparison for "${this.projectName}" finished successfully.`,
+              'diff',
+              `/comparison/${reportId}`
+            );
             this.router.navigate(['/comparison', reportId]);
           },
           error: (err) => {
             this.isLaunching = false;
+            const msg = err?.error?.detail || err?.error?.message || 'Comparison audit execution failed. Check engine logs for details.';
             this.dualPingResult = {
               success: false,
-              message: err?.error?.detail || err?.error?.message || '🔴 Comparison audit execution failed. Check engine logs for details.'
+              message: `🔴 ${msg}`
             };
+            this.notificationService.notifyError('DB Diff Failed', `"${this.projectName}": ${msg}`, 'diff');
           }
         });
       },
@@ -207,6 +237,54 @@ export class WizardComponent {
         };
       }
     });
+  }
+
+  onUserSearch(): void {
+    this.authService.searchUsers(this.userSearchQuery).subscribe({
+      next: (users) => {
+        const myId = this.authService.currentUser()?.id;
+        this.searchedUsers = (users || []).filter(u => u.id !== myId);
+      },
+      error: () => {
+        this.searchedUsers = [];
+      }
+    });
+  }
+
+  selectInviteUser(u: User): void {
+    this.selectedInviteUser = u;
+    this.userSearchQuery = `${u.username} (${u.email})`;
+    this.searchedUsers = [];
+  }
+
+  toggleInvitePermission(key: string): void {
+    this.inviteCustomPermissions = this.inviteCustomPermissions.includes(key)
+      ? this.inviteCustomPermissions.filter(k => k !== key)
+      : [...this.inviteCustomPermissions, key];
+  }
+
+  addInvitedMember(): void {
+    if (!this.selectedInviteUser) return;
+    const u = this.selectedInviteUser;
+    const existingIdx = this.invitedMembers.findIndex(m => m.user_id === u.id);
+    const entry: ProjectMemberInvite = {
+      user_id: u.id,
+      username: u.username,
+      email: u.email,
+      project_role: this.inviteRole,
+      permissions: this.inviteRole === 'custom' ? [...this.inviteCustomPermissions] : undefined
+    };
+    if (existingIdx >= 0) {
+      this.invitedMembers[existingIdx] = entry;
+    } else {
+      this.invitedMembers.push(entry);
+    }
+    this.selectedInviteUser = null;
+    this.userSearchQuery = '';
+  }
+
+  removeInvitedMember(userId?: number): void {
+    this.invitedMembers = this.invitedMembers.filter(m => m.user_id !== userId);
   }
 }
 

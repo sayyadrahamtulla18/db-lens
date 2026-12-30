@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { ProjectService } from '../../core/services/project.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { ModalComponent } from '../../shared/components/modal/modal.component';
 import { MigrationHistoryRecord, MigrationLogItem } from '../../core/models/project.models';
 import { SanitizeInputDirective } from '../../core/directives/sanitize-input.directive';
@@ -27,6 +28,7 @@ interface MigrationStatement {
 export class ExecutionComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private projectService = inject(ProjectService);
+  private notificationService = inject(NotificationService);
 
   activeTab: 'staged' | 'history' = 'staged';
   reportId = 1;
@@ -196,13 +198,35 @@ export class ExecutionComponent implements OnInit {
         });
         const modeLabel = res.dry_run ? 'DRY RUN simulation' : 'LIVE remediation batch';
         this.addLog(res.failed_count > 0 ? 'ERROR' : 'SUCCESS', `${modeLabel} completed: ${res.executed_count || 0} succeeded, ${res.failed_count || 0} failed.`);
+        if ((res.failed_count || 0) > 0) {
+          this.notificationService.notifyError(
+            'DB Migration Completed with Errors',
+            `${modeLabel} on ${this.targetDatabaseName}: ${res.executed_count || 0} succeeded, ${res.failed_count} failed.`,
+            'migration',
+            `/execution/${this.reportId}`
+          );
+        } else {
+          this.notificationService.notifySuccess(
+            res.dry_run ? 'Migration Dry-Run Passed' : 'DB Migration Completed',
+            `${modeLabel} on ${this.targetDatabaseName}: ${res.executed_count || 0} statements succeeded.`,
+            'migration',
+            `/execution/${this.reportId}`
+          );
+        }
         // Refresh history so the newly executed run appears in the History tab!
         this.loadMigrationHistory();
       },
       error: (err) => {
         this.isExecuting = false;
         selectedStmts.forEach(s => s.status = 'FAILED');
-        this.addLog('ERROR', `Remediation execution failed: ${err?.error?.detail || err?.message || 'Server error'}`);
+        const msg = err?.error?.detail || err?.message || 'Server error';
+        this.addLog('ERROR', `Remediation execution failed: ${msg}`);
+        this.notificationService.notifyError(
+          'DB Migration Failed',
+          `Execution on ${this.targetDatabaseName} failed: ${msg}`,
+          'migration',
+          `/execution/${this.reportId}`
+        );
       }
     });
   }

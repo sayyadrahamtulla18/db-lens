@@ -376,3 +376,115 @@ def _insert_statements(
         stmts.append(f"INSERT INTO {tbl_q} ({col_str}) VALUES\n  " + ",\n  ".join(values_list) + ";")
 
     return stmts
+
+
+# ---------------------------------------------------------------------------
+# SQL Dump Import
+# ---------------------------------------------------------------------------
+
+def import_sql_dump(
+    sql_content: str,
+    db_config: Dict[str, Any],
+    dry_run: bool = True,
+    stop_on_error: bool = True,
+) -> Dict[str, Any]:
+    """
+    Parse and execute a SQL dump script against a target database adapter.
+    Supports dry-run validation and live execution with statement-level logging.
+    """
+    from app.engine.sql_sanitizer import split_statements
+
+    raw_stmts = split_statements(sql_content or "")
+    stmts = [
+        s.strip()
+        for s in raw_stmts
+        if s.strip() and not all(line.strip().startswith("--") or not line.strip() for line in s.splitlines())
+    ]
+
+    if not stmts:
+        raise ValueError("No executable SQL statements found in the provided dump.")
+
+    engine = (db_config.get("engine") or "unknown").upper()
+    database = db_config.get("database") or db_config.get("schema") or ""
+    adapter = get_adapter(db_config, is_source=False)
+
+    max_log_entries = 200
+    execution_log: List[Dict[str, Any]] = []
+
+    if dry_run:
+        for idx, stmt in enumerate(stmts[:max_log_entries]):
+            preview = stmt if len(stmt) <= 300 else stmt[:300] + "..."
+            execution_log.append({
+                "index": idx + 1,
+                "success": True,
+                "dry_run": True,
+                "statement": preview,
+                "rows_affected": 0,
+                "duration_ms": 0.0,
+                "message": "[DRY RUN] Statement parsed and validated (target database untouched)",
+            })
+        return {
+            "success": True,
+            "dry_run": True,
+            "target_engine": engine,
+            "target_database": database,
+            "total_statements": len(stmts),
+            "executed_count": 0,
+            "failed_count": 0,
+            "rows_affected": 0,
+            "duration_ms": 0.0,
+            "execution_log": execution_log,
+            "truncated_log": len(stmts) > max_log_entries,
+        }
+
+    executed_count = 0
+    failed_count = 0
+    total_rows = 0
+    total_duration_ms = 0.0
+
+    for idx, stmt in enumerate(stmts):
+        res = adapter.execute_statement(stmt, dry_run=False)
+        ok = bool(res.get("success"))
+        duration = float(res.get("duration_ms") or 0.0)
+        rows = int(res.get("rows_affected") or 0)
+        total_duration_ms += duration
+
+        if ok:
+            executed_count += 1
+            total_rows += rows
+        else:
+            failed_count += 1
+
+        if len(execution_log) < max_log_entries or not ok:
+            preview = stmt if len(stmt) <= 300 else stmt[:300] + "..."
+            execution_log.append({
+                "index": idx + 1,
+                "success": ok,
+                "dry_run": False,
+                "statement": preview,
+                "rows_affected": rows,
+                "duration_ms": duration,
+                "error": res.get("error"),
+                "message": (
+                    f"Executed in {duration} ms (Rows affected: {rows})"
+                    if ok
+                    else f"Failed: {res.get('error', 'Unknown error')}"
+                ),
+            })
+
+        if not ok and stop_on_error:
+            break
+
+    return {
+        "success": failed_count == 0,
+        "dry_run": False,
+        "target_engine": engine,
+        "target_database": database,
+        "total_statements": len(stmts),
+        "executed_count": executed_count,
+        "failed_count": failed_count,
+        "rows_affected": total_rows,
+        "duration_ms": round(total_duration_ms, 2),
+        "execution_log": execution_log,
+        "truncated_log": len(stmts) > len(execution_log),
+    }

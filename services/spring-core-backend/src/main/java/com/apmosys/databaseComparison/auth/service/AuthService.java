@@ -18,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * Handles user registration, credential authentication with brute-force protection, and logout revocation (SRP).
@@ -82,5 +83,14 @@ public class AuthService {
             Instant exp = claims.getExpiration() != null ? claims.getExpiration().toInstant() : null;
             tokenBlacklistService.revokeToken(claims.getId(), exp);
         });
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> searchUsers(String query) {
+        String q = query != null ? query.trim() : "";
+        List<UserEntity> matches = q.isEmpty()
+                ? userRepository.findAll().stream().limit(20).toList()
+                : userRepository.findTop20ByUsernameContainingIgnoreCaseOrEmailContainingIgnoreCaseOrderByUsernameAsc(q, q);
+        return matches.stream().map(UserResponse::fromEntity).toList();
     }
 }

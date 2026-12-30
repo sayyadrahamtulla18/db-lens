@@ -14,3 +14,11 @@ export function getCoreApiBase(): string {
 export function getEngineApiBase(): string {
   return isLocalNgServe() ? 'http://localhost:8000/api' : '/api';
 }
+
+export function resolveEngineAssetUrl(url?: string | null): string | null {
+  if (!url) return null;
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
+    return url;
+  }
+  return isLocalNgServe() && url.startsWith('/api') ? `http://localhost:8000${url}` : url;
+}

@@ -1,0 +1,300 @@
+<div class="import-page">
+  <!-- Page Header -->
+  <div class="page-head">
+    <div>
+      <div class="eyebrow">DATA RESTORE &amp; SQL EXECUTION</div>
+      <h1>Import Database Dump</h1>
+      <p class="subtitle">
+        Upload a <code>.sql</code> dump file, paste raw SQL statements, or select a previously generated snapshot to validate (dry-run) or restore into a target database.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button type="button" class="btn btn-outline" (click)="loadExistingDumps()">
+        🔄 Refresh Saved Dumps
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Configuration Card -->
+  <div class="section-card">
+    <div class="section-header">
+      <div class="header-title-wrap">
+        <span class="header-icon">📥</span>
+        <div>
+          <h3>Configure SQL Dump Source &amp; Target</h3>
+          <p class="section-subtitle">Choose your SQL source, configure the target endpoint, and run a dry-run or live import.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-body">
+      <!-- Source Mode Tabs -->
+      <div class="source-mode-section">
+        <label class="section-label">1. Select SQL Dump Source *</label>
+        <div class="mode-tabs">
+          <button
+            type="button"
+            class="mode-tab"
+            [class.active]="sourceMode === 'file'"
+            (click)="sourceMode = 'file'"
+          >
+            📄 Upload .sql File
+          </button>
+          <button
+            type="button"
+            class="mode-tab"
+            [class.active]="sourceMode === 'sql'"
+            (click)="sourceMode = 'sql'"
+          >
+            📝 Paste SQL Script
+          </button>
+          <button
+            type="button"
+            class="mode-tab"
+            [class.active]="sourceMode === 'existing'"
+            (click)="sourceMode = 'existing'"
+          >
+            📦 From Saved Dumps ({{ existingDumps.length }})
+          </button>
+        </div>
+
+        <!-- Mode: Upload File -->
+        <div
+          *ngIf="sourceMode === 'file'"
+          class="drop-zone"
+          [class.dragging]="isDragging"
+          (dragover)="onDragOver($event)"
+          (dragleave)="onDragLeave($event)"
+          (drop)="onDrop($event)"
+        >
+          <input
+            type="file"
+            id="dumpFileInput"
+            accept=".sql,.txt"
+            (change)="onFileSelected($event)"
+            hidden
+          />
+          <ng-container *ngIf="!selectedFile; else fileChosen">
+            <div class="drop-icon">⬆️</div>
+            <p class="drop-title">Drag &amp; drop your <code>.sql</code> dump file here</p>
+            <p class="drop-sub">or</p>
+            <label for="dumpFileInput" class="btn btn-secondary btn-sm">Browse Local File</label>
+          </ng-container>
+          <ng-template #fileChosen>
+            <div class="file-pill">
+              <span>📄 <strong>{{ selectedFile!.name }}</strong> ({{ formatFileSize(selectedFile!.size) }})</span>
+              <button type="button" class="btn-clear" (click)="clearFile()">✕ Remove</button>
+            </div>
+          </ng-template>
+        </div>
+
+        <!-- Mode: Paste SQL -->
+        <div *ngIf="sourceMode === 'sql'" class="sql-editor-wrap">
+          <textarea
+            [(ngModel)]="sqlContent"
+            rows="8"
+            class="form-control sql-textarea"
+            placeholder="-- Paste CREATE TABLE / INSERT / DDL statements here...&#10;CREATE TABLE example (id INT PRIMARY KEY, name VARCHAR(100));"
+          ></textarea>
+        </div>
+
+        <!-- Mode: Existing Saved Dump -->
+        <div *ngIf="sourceMode === 'existing'" class="existing-dump-wrap">
+          <select [(ngModel)]="selectedExistingDumpId" class="form-control">
+            <option [ngValue]="null">-- Select a completed dump artifact --</option>
+            <option *ngFor="let d of existingDumps" [ngValue]="d.id">
+              {{ d.dump_name }} ({{ d.dump_version }}) — {{ d.engine | uppercase }} / {{ d.database_name }}
+              [{{ d.tables_included || 0 }} tables, {{ d.rows_included || 0 }} rows]
+            </option>
+          </select>
+          <span class="hint" *ngIf="existingDumps.length === 0">
+            No completed dumps found yet. Generate one in "Take DB Dump" or upload a .sql file.
+          </span>
+        </div>
+      </div>
+
+      <!-- Target Database Connection -->
+      <div class="connection-section">
+        <div class="connection-header">
+          <span class="badge-conn">TARGET CONNECTION</span>
+          <span class="conn-title">Destination Database Parameters</span>
+        </div>
+
+        <div class="form-grid-4">
+          <div class="form-group">
+            <label>Engine *</label>
+            <select [(ngModel)]="connection.type" (ngModelChange)="onEngineChange()" class="form-control">
+              <option value="POSTGRESQL">PostgreSQL</option>
+              <option value="ORACLE">Oracle Database</option>
+              <option value="MYSQL">MySQL / MariaDB</option>
+              <option value="SQL_SERVER">Microsoft SQL Server</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>Host / IP *</label>
+            <input type="text" [(ngModel)]="connection.host" placeholder="localhost" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label>Port *</label>
+            <input type="number" [(ngModel)]="connection.port" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label>{{ connection.type === 'ORACLE' ? 'Service / SID *' : 'Database Name *' }}</label>
+            <input type="text" [(ngModel)]="connection.database" placeholder="db_name" class="form-control" />
+          </div>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="form-group">
+            <label>Username *</label>
+            <input type="text" [(ngModel)]="connection.username" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label>Password</label>
+            <input type="password" [(ngModel)]="connection.password" placeholder="••••••••" class="form-control" />
+          </div>
+
+          <div class="form-group">
+            <label>Schema (Optional)</label>
+            <input type="text" [(ngModel)]="connection.schema" placeholder="public / dbo / SCHEMA" class="form-control" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Execution Options & Safety Guard -->
+      <div class="options-row">
+        <div class="toggles-box">
+          <label class="toggle-item">
+            <input type="checkbox" [(ngModel)]="dryRun" />
+            <span><strong>Dry-Run Mode</strong> (Parse &amp; validate SQL without modifying target DB)</span>
+          </label>
+          <label class="toggle-item">
+            <input type="checkbox" [(ngModel)]="stopOnError" />
+            <span>Stop execution on first SQL error</span>
+          </label>
+        </div>
+
+        <div class="confirm-box" *ngIf="!dryRun">
+          <label>Safety Guard: Type target database name (<code>{{ expectedTargetName || 'database' }}</code>) to confirm live import *</label>
+          <input
+            type="text"
+            [(ngModel)]="targetDbConfirmation"
+            [placeholder]="expectedTargetName || 'target_db'"
+            class="form-control"
+          />
+        </div>
+      </div>
+
+      <!-- Alerts -->
+      <div *ngIf="testMsg" class="alert-box" [class.success]="testOk" [class.error]="!testOk">
+        {{ testMsg }}
+      </div>
+      <div *ngIf="errorMsg" class="alert-box error">
+        🔴 {{ errorMsg }}
+      </div>
+
+      <!-- Actions -->
+      <div class="form-actions-bar">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          (click)="testConnection()"
+          [disabled]="testingConn"
+        >
+          <span *ngIf="testingConn" class="spinner-small"></span>
+          {{ testingConn ? 'Testing Connectivity...' : '🔌 Test Target Connection' }}
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          [class.btn-danger-live]="!dryRun"
+          (click)="runImport()"
+          [disabled]="!canExecute"
+        >
+          <span *ngIf="importing" class="spinner-small"></span>
+          {{ importing ? 'Importing SQL Dump...' : (dryRun ? '🧪 Run Dry-Run Validation' : '🚀 Execute Live Import') }}
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Results -->
+  <div class="section-card" *ngIf="importResult">
+    <div class="section-header">
+      <div class="header-title-wrap">
+        <span class="header-icon">{{ importResult.success ? '✅' : '⚠️' }}</span>
+        <div>
+          <h3>
+            {{ importResult.dry_run ? 'Dry-Run Validation Summary' : 'Import Execution Summary' }}
+            — {{ importResult.target_engine }} / {{ importResult.target_database }}
+          </h3>
+          <p class="section-subtitle">
+            Duration: {{ importResult.duration_ms }} ms
+            <span *ngIf="importResult.truncated_log"> · Showing first {{ importResult.execution_log.length }} log entries</span>
+          </p>
+        </div>
+      </div>
+    </div>
+
+    <div class="stat-grid result-stats">
+      <div class="stat-card">
+        <div class="stat-info">
+          <div class="stat-value">{{ importResult.total_statements }}</div>
+          <div class="stat-label">Total Statements</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <div class="stat-value text-ok">{{ importResult.executed_count }}</div>
+          <div class="stat-label">Executed</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <div class="stat-value" [class.text-err]="importResult.failed_count > 0">{{ importResult.failed_count }}</div>
+          <div class="stat-label">Failed</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-info">
+          <div class="stat-value">{{ importResult.rows_affected }}</div>
+          <div class="stat-label">Rows Affected</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="log-table-wrap">
+      <table class="log-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Status</th>
+            <th>SQL Statement</th>
+            <th>Rows</th>
+            <th>Time</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let item of importResult.execution_log" [class.row-fail]="!item.success">
+            <td>{{ item.index }}</td>
+            <td>
+              <span class="status-pill" [class.pill-dry]="item.dry_run" [class.pill-ok]="!item.dry_run && item.success" [class.pill-fail]="!item.success">
+                {{ item.dry_run ? 'DRY RUN' : (item.success ? 'PASS' : 'FAIL') }}
+              </span>
+            </td>
+            <td><code class="sql-snippet">{{ item.statement }}</code></td>
+            <td>{{ item.rows_affected }}</td>
+            <td>{{ item.duration_ms }} ms</td>
+            <td class="msg-cell">{{ item.message }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

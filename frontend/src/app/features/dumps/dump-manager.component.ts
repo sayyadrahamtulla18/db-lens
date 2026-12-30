@@ -2,6 +2,7 @@ import { Component, inject, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProjectService } from '../../core/services/project.service';
+import { NotificationService } from '../../core/services/notification.service';
 import { DumpRecord, Project } from '../../core/models/project.models';
 import { DatabaseConnection } from '../../core/models/schema.models';
 import { interval, Subscription } from 'rxjs';
@@ -16,6 +17,8 @@ import { SanitizeInputDirective } from '../../core/directives/sanitize-input.dir
 })
 export class DumpManagerComponent implements OnInit, OnDestroy {
   projectService = inject(ProjectService);
+  private notificationService = inject(NotificationService);
+  private trackedPendingDumpIds = new Map<number, number>();
 
   dumps: DumpRecord[] = [];
   projects: Project[] = [];
@@ -87,7 +90,36 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
       if (hasPending) {
         this.projectService.getDumps().subscribe({
           next: (res) => {
-            this.dumps = res || [];
+            const latest = res || [];
+            for (const d of latest) {
+              if (this.trackedPendingDumpIds.has(d.id) && d.status !== 'pending') {
+                const startTs = this.trackedPendingDumpIds.get(d.id) || performance.now();
+                const elapsed = performance.now() - startTs;
+                this.trackedPendingDumpIds.delete(d.id);
+                if (d.status === 'completed') {
+                  this.notificationService.completeTaskNotification(
+                    `dump-${d.id}`,
+                    true,
+                    'DB Dump Completed',
+                    `Dump "${d.dump_name}" (${d.dump_version}) is ready for download.`,
+                    elapsed,
+                    'dump',
+                    '/dumps'
+                  );
+                } else if (d.status === 'failed') {
+                  this.notificationService.completeTaskNotification(
+                    `dump-${d.id}`,
+                    false,
+                    'DB Dump Failed',
+                    `Dump "${d.dump_name}" (${d.dump_version}) failed during generation.`,
+                    elapsed,
+                    'dump',
+                    '/dumps'
+                  );
+                }
+              }
+            }
+            this.dumps = latest;
           }
         });
       }
@@ -151,12 +183,35 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
     }).subscribe({
       next: (res) => {
         this.generatingDump = false;
+        if (res.status === 'pending') {
+          this.trackedPendingDumpIds.set(res.id, performance.now());
+          this.notificationService.startTaskNotification(
+            `dump-${res.id}`,
+            'DB Dump In Progress',
+            `Generating SQL dump "${res.dump_name}" (${res.dump_version})...`,
+            'dump',
+            '/dumps',
+            30
+          );
+        } else if (res.status === 'completed') {
+          this.notificationService.completeTaskNotification(
+            `dump-${res.id}`,
+            true,
+            'DB Dump Completed',
+            `Dump "${res.dump_name}" (${res.dump_version}) is ready for download.`,
+            0,
+            'dump',
+            '/dumps'
+          );
+        }
         this.dumps.unshift(res);
         this.formCollapsed = true; // Collapse form so user sees the progress
       },
       error: (err) => {
         this.generatingDump = false;
-        alert(`Failed to queue dump: ${err?.error?.detail || err?.message || 'Server error'}`);
+        const msg = err?.error?.detail || err?.message || 'Server error';
+        this.notificationService.notifyError('DB Dump Failed', msg, 'dump', '/dumps');
+        alert(`Failed to queue dump: ${msg}`);
       }
     });
   }

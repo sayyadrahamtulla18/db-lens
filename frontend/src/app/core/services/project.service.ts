@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { Project, ComparisonRunSummary, PaginatedReports, DBPair, DumpRecord, MigrationHistoryRecord } from '../models/project.models';
+import { Project, ComparisonRunSummary, PaginatedReports, DBPair, DumpRecord, DumpImportResult, MigrationHistoryRecord } from '../models/project.models';
+import { ProjectMember, ProjectMemberInvite } from '../models/auth.models';
 import { DatabaseConnection } from '../models/schema.models';
 import { getEngineApiBase } from '../config/api-endpoints';
 
@@ -28,6 +29,7 @@ export class ProjectService {
     source?: DatabaseConnection;
     target?: DatabaseConnection;
     db_pairs?: DBPair[];
+    members?: ProjectMemberInvite[];
   }): Observable<Project> {
     const body: any = { name: payload.name };
     if (payload.description) body.description = payload.description;
@@ -44,7 +46,41 @@ export class ProjectService {
       body.source_config = this.toEngineConfig(payload.source);
       body.target_config = this.toEngineConfig(payload.target);
     }
+    if (payload.members?.length) {
+      body.members = payload.members.map(m => ({
+        user_id: m.user_id,
+        username_or_email: m.username_or_email,
+        project_role: m.project_role,
+        permissions: m.permissions
+      }));
+    }
     return this.http.post<Project>(`${this.baseUrl}/projects`, body);
+  }
+
+  getProjectMembers(projectId: number): Observable<ProjectMember[]> {
+    return this.http.get<ProjectMember[]>(`${this.baseUrl}/projects/${projectId}/members`);
+  }
+
+  inviteProjectMember(projectId: number, payload: ProjectMemberInvite): Observable<ProjectMember> {
+    return this.http.post<ProjectMember>(`${this.baseUrl}/projects/${projectId}/members`, payload);
+  }
+
+  updateProjectMember(
+    projectId: number,
+    userId: number,
+    payload: { project_role: string; permissions?: string[] }
+  ): Observable<ProjectMember> {
+    return this.http.put<ProjectMember>(`${this.baseUrl}/projects/${projectId}/members/${userId}`, payload);
+  }
+
+  removeProjectMember(projectId: number, userId: number): Observable<any> {
+    return this.http.delete<any>(`${this.baseUrl}/projects/${projectId}/members/${userId}`);
+  }
+
+  hasProjectPermission(project: Project | null | undefined, perm: string): boolean {
+    if (!project) return false;
+    if (project.my_project_role === 'owner') return true;
+    return (project.my_permissions || []).includes(perm);
   }
 
   updateProject(id: number, payload: {
@@ -232,5 +268,45 @@ export class ProjectService {
 
   deleteDump(id: number): Observable<any> {
     return this.http.delete<any>(`${this.baseUrl}/dumps/${id}`);
+  }
+
+  importDump(payload: {
+    target_config: DatabaseConnection;
+    file?: File;
+    sql_content?: string;
+    dry_run: boolean;
+    stop_on_error: boolean;
+    target_db_confirmation?: string;
+  }): Observable<DumpImportResult> {
+    const formData = new FormData();
+    formData.append('target_config', JSON.stringify(this.toEngineConfig(payload.target_config)));
+    formData.append('dry_run', String(payload.dry_run));
+    formData.append('stop_on_error', String(payload.stop_on_error));
+    if (payload.target_db_confirmation !== undefined) {
+      formData.append('target_db_confirmation', payload.target_db_confirmation);
+    }
+    if (payload.file) {
+      formData.append('file', payload.file, payload.file.name);
+    } else if (payload.sql_content) {
+      formData.append('sql_content', payload.sql_content);
+    }
+    return this.http.post<DumpImportResult>(`${this.baseUrl}/dumps/import`, formData);
+  }
+
+  importExistingDump(
+    dumpId: number,
+    payload: {
+      target_config: DatabaseConnection;
+      dry_run: boolean;
+      stop_on_error: boolean;
+      target_db_confirmation?: string;
+    }
+  ): Observable<DumpImportResult> {
+    return this.http.post<DumpImportResult>(`${this.baseUrl}/dumps/${dumpId}/import`, {
+      target_config: this.toEngineConfig(payload.target_config),
+      dry_run: payload.dry_run,
+      stop_on_error: payload.stop_on_error,
+      target_db_confirmation: payload.target_db_confirmation ?? '',
+    });
   }
 }

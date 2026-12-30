@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { User, AdminStats, AdminCreateUserRequest } from '../models/auth.models';
+import { User, AdminStats, AdminCreateUserRequest, AdminProjectSummary } from '../models/auth.models';
 import { getCoreApiBase } from '../config/api-endpoints';
 
 @Injectable({
@@ -19,12 +19,29 @@ export class AdminService {
     return this.http.get<User[]>(`${this.baseUrl}/users`);
   }
 
+  getProjects(): Observable<AdminProjectSummary[]> {
+    return this.http.get<AdminProjectSummary[]>(`${this.baseUrl}/projects`);
+  }
+
   createUser(req: AdminCreateUserRequest): Observable<User> {
     return this.http.post<User>(`${this.baseUrl}/users`, req);
   }
 
-  updateUserRole(userId: number, role: string): Observable<User> {
-    return this.http.put<User>(`${this.baseUrl}/users/${userId}/role`, { role });
+  updateUserIdentity(userId: number, username: string, email: string): Observable<User> {
+    return this.http.put<User>(`${this.baseUrl}/users/${userId}`, { username, email });
+  }
+
+  updateUserRole(
+    userId: number,
+    role: string,
+    custom_permissions?: string[],
+    allowed_project_ids?: number[]
+  ): Observable<User> {
+    return this.http.put<User>(`${this.baseUrl}/users/${userId}/role`, {
+      role,
+      custom_permissions,
+      allowed_project_ids
+    });
   }
 
   deleteUser(userId: number): Observable<{ message: string; user_id: number }> {

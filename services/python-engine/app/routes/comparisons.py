@@ -1,11 +1,15 @@
 import json
+import time
+import uuid
 from typing import List, Dict, Any
 from fastapi import APIRouter, HTTPException, Depends
 from app.models import ComparisonRunRequest, DatabaseConfig, TableListRequest
 from app.adapters.factory import get_adapter
 from app.engine.comparator import DatabaseComparator
-from app.auth import get_optional_current_user
+from app.auth import get_optional_current_user, require_project_permission
 from app.database import get_db
+from app.routes.chat import record_project_event
+from app.routes.notifications import notify_project_members
 
 router = APIRouter(prefix="/api/comparisons", tags=["Comparisons & Engine"])
 
@@ -26,8 +30,11 @@ def run_comparison(req: ComparisonRunRequest, current_user: dict = Depends(get_o
     project_name = req.name or "Ad-hoc Comparison"
     project_id = req.project_id
 
-    # If project_id is given, load configs from DB
+    # If project_id is given, load configs from DB and enforce project permission
+    diff_start_ts = time.perf_counter()
+    diff_task_key = f"diff:{project_id}:{uuid.uuid4().hex[:8]}" if project_id else None
     if project_id:
+        require_project_permission(current_user, project_id, "run_scan")
         with get_db() as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT name, source_config, target_config FROM projects WHERE id = %s", (project_id,))
@@ -36,6 +43,16 @@ def run_comparison(req: ComparisonRunRequest, current_user: dict = Depends(get_o
                 project_name = row["name"]
                 src_cfg = json.loads(row["source_config"])
                 tgt_cfg = json.loads(row["target_config"])
+        actor_start = current_user.get("username", "User") if current_user else "System"
+        notify_project_members(
+            project_id=project_id,
+            title=f"Comparison Started: {project_name}",
+            message=f"{actor_start} started a {req.scan_type} comparison scan.",
+            status="started",
+            route=f"/dashboard",
+            task_key=diff_task_key,
+            progress=15,
+        )
 
     if not src_cfg and req.source_config:
         src_cfg = req.source_config.model_dump(by_alias=True)
@@ -102,6 +119,24 @@ def run_comparison(req: ComparisonRunRequest, current_user: dict = Depends(get_o
             RETURNING id
         """, (project_id, user_id, req.scan_type, result["status"], metrics_json, report_json))
         report_id = cursor.fetchone()["id"]
+
+    actor = current_user.get("username", "User") if current_user else "System"
+    record_project_event(
+        project_id,
+        user_id,
+        f"{actor} ran {req.scan_type} comparison (Report #{report_id}, status: {result['status']}).",
+    )
+    duration_ms = round((time.perf_counter() - diff_start_ts) * 1000, 2)
+    notify_project_members(
+        project_id=project_id,
+        title=f"Comparison Completed: {project_name}",
+        message=f"{actor} completed {req.scan_type} comparison (Report #{report_id}, status: {result['status']}).",
+        status="completed",
+        route=f"/comparison/{report_id}",
+        task_key=diff_task_key,
+        progress=100,
+        duration_ms=duration_ms,
+    )
 
     report_payload["run_id"] = report_id
     report_payload["id"] = report_id

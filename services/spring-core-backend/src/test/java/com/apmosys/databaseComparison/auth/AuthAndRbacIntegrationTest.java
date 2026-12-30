@@ -110,7 +110,7 @@ class AuthAndRbacIntegrationTest {
         String adminToken = loginAndExtractToken("admin@dblens.io", "admin123");
 
         String createPayload = """
-                {"username": "eng_alice", "email": "alice@dblens.io", "password": "password123", "role": "engineer"}
+                {"username": "eng_alice", "email": "alice@dblens.io", "password": "password123", "role": "user"}
                 """;
 
         MvcResult createResult = mockMvc.perform(post("/api/admin/users")
@@ -119,18 +119,26 @@ class AuthAndRbacIntegrationTest {
                         .content(createPayload))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.username", is("eng_alice")))
-                .andExpect(jsonPath("$.role", is("engineer")))
+                .andExpect(jsonPath("$.role", is("user")))
                 .andReturn();
 
         long createdUserId = objectMapper.readTree(createResult.getResponse().getContentAsString()).get("id").asLong();
 
-        // Update role to analyst
+        // Update role to admin
         mockMvc.perform(put("/api/admin/users/" + createdUserId + "/role")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"role\": \"analyst\"}"))
+                        .content("{\"role\": \"admin\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role", is("analyst")));
+                .andExpect(jsonPath("$.role", is("admin")));
+
+        // Demote back to user so id=1 remains the last admin
+        mockMvc.perform(put("/api/admin/users/" + createdUserId + "/role")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\": \"user\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role", is("user")));
 
         // Prevent demoting the last remaining admin (id=1)
         mockMvc.perform(put("/api/admin/users/1/role")
@@ -174,7 +182,7 @@ class AuthAndRbacIntegrationTest {
         String adminToken = loginAndExtractToken("admin", "admin123");
 
         String createPayload = """
-                {"username": "demote_target", "email": "demote@dblens.io", "password": "password123", "role": "engineer"}
+                {"username": "demote_target", "email": "demote@dblens.io", "password": "password123", "role": "user"}
                 """;
         MvcResult created = mockMvc.perform(post("/api/admin/users")
                         .header("Authorization", "Bearer " + adminToken)
@@ -192,9 +200,9 @@ class AuthAndRbacIntegrationTest {
         mockMvc.perform(put("/api/admin/users/" + userId + "/role")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"role\": \"auditor\"}"))
+                        .content("{\"role\": \"admin\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role", is("auditor")));
+                .andExpect(jsonPath("$.role", is("admin")));
 
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isUnauthorized());
@@ -203,7 +211,7 @@ class AuthAndRbacIntegrationTest {
         String freshToken = loginAndExtractToken("demote_target", "password123");
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + freshToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.role", is("auditor")));
+                .andExpect(jsonPath("$.role", is("admin")));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.apmosys.databaseComparison.auth.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
 public record AdminCreateUserRequest(
     @NotBlank(message = "Username is required")
@@ -18,5 +19,9 @@ public record AdminCreateUserRequest(
     @Size(min = 6, message = "Password must be at least 6 characters")
     String password,
 
-    String role
+    String role,
+
+    List<String> custom_permissions,
+
+    List<Long> allowed_project_ids
 ) {}

@@ -22,6 +22,8 @@ export interface Project {
   drift_count?: number;
   latest_report_id?: number;
   scan_count?: number;
+  my_project_role?: string;
+  my_permissions?: string[];
 }
 
 export interface DumpRecord {
@@ -100,5 +102,30 @@ export interface MigrationHistoryRecord {
   statements: string[];
   execution_log?: MigrationLogItem[];
   created_at: string;
+}
+
+export interface DumpImportLogItem {
+  index: number;
+  success: boolean;
+  dry_run: boolean;
+  statement: string;
+  rows_affected: number;
+  duration_ms: number;
+  error?: string;
+  message: string;
+}
+
+export interface DumpImportResult {
+  success: boolean;
+  dry_run: boolean;
+  target_engine: string;
+  target_database: string;
+  total_statements: number;
+  executed_count: number;
+  failed_count: number;
+  rows_affected: number;
+  duration_ms: number;
+  execution_log: DumpImportLogItem[];
+  truncated_log: boolean;
 }
 

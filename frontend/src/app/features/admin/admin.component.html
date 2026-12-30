@@ -127,10 +127,7 @@
             <select class="form-select-filter" [(ngModel)]="roleFilter" (ngModelChange)="applyFilter()">
               <option value="ALL">All Roles</option>
               <option value="admin">Admin</option>
-              <option value="engineer">Engineer</option>
-              <option value="analyst">Analyst</option>
-              <option value="auditor">Auditor</option>
-              <option value="user">User</option>
+              <option value="user">Normal User</option>
             </select>
           </div>
         </div>
@@ -201,10 +198,7 @@
                       title="Quick Change Role"
                     >
                       <option value="admin">Admin</option>
-                      <option value="engineer">Engineer</option>
-                      <option value="analyst">Analyst</option>
-                      <option value="auditor">Auditor</option>
-                      <option value="user">User</option>
+                      <option value="user">Normal User</option>
                     </select>
                   </div>
                 </td>
@@ -237,6 +231,14 @@
                 <!-- Actions -->
                 <td class="text-right">
                   <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn-action-access"
+                      (click)="openAccessModal(u)"
+                      title="Edit Username, Email &amp; Role"
+                    >
+                      ✏️ Edit
+                    </button>
                     <button 
                       type="button" 
                       class="btn-action-delete" 
@@ -270,19 +272,11 @@
         <div class="rbac-grid">
           <div class="rbac-item">
             <span class="role-badge role-admin"><span class="role-dot"></span>ADMIN</span>
-            <p>Full platform management: provision user accounts, modify roles, run destructive schema migrations, and manage database connection credentials.</p>
+            <p>Global platform administrator: full access to all workspaces, user provisioning, system settings, and all project operations.</p>
           </div>
           <div class="rbac-item">
-            <span class="role-badge role-engineer"><span class="role-dot"></span>ENGINEER</span>
-            <p>Can configure databases, trigger deep schema and data comparison scans, preview SQL migration scripts, and perform dry runs.</p>
-          </div>
-          <div class="rbac-item">
-            <span class="role-badge role-analyst"><span class="role-dot"></span>ANALYST</span>
-            <p>Read-only diff explorer, drift severity metrics inspection, and automated PDF/Excel/HTML audit report generation.</p>
-          </div>
-          <div class="rbac-item">
-            <span class="role-badge role-auditor"><span class="role-dot"></span>AUDITOR</span>
-            <p>Compliance and regulatory access: review historical drift reports, checksum mismatch logs, and migration execution histories.</p>
+            <span class="role-badge role-user"><span class="role-dot"></span>USER</span>
+            <p>Standard user account: can create their own projects, collaborate in team/direct chats, and access invited projects according to their per-project group permissions (Engineer, Analyst, Auditor, Viewer, or Custom).</p>
           </div>
         </div>
       </section>
@@ -306,7 +300,7 @@
             <button type="button" class="btn-close-modal" (click)="closeCreateModal()">&times;</button>
           </div>
 
-          <form (ngSubmit)="submitCreateUser()" #userForm="ngForm">
+          <form (ngSubmit)="submitCreateUser()" #userForm="ngForm" autocomplete="off">
             <div class="modal-body-custom">
               <div class="form-group">
                 <label class="form-label">Username <span class="required">*</span></label>
@@ -315,7 +309,10 @@
                   class="form-input" 
                   name="newUsername" 
                   [(ngModel)]="newUser.username" 
-                  placeholder="e.g. jdoe_dba" 
+                  placeholder="Enter username" 
+                  autocomplete="off"
+                  readonly
+                  (focus)="$any($event.target).removeAttribute('readonly')"
                   required 
                   minlength="3"
                 />
@@ -328,7 +325,10 @@
                   class="form-input" 
                   name="newEmail" 
                   [(ngModel)]="newUser.email" 
-                  placeholder="e.g. john.doe@company.com" 
+                  placeholder="Enter email address" 
+                  autocomplete="off"
+                  readonly
+                  (focus)="$any($event.target).removeAttribute('readonly')"
                   required
                 />
               </div>
@@ -341,19 +341,22 @@
                   name="newPassword" 
                   [(ngModel)]="newUser.password" 
                   placeholder="Minimum 6 characters" 
+                  autocomplete="new-password"
+                  readonly
+                  (focus)="$any($event.target).removeAttribute('readonly')"
                   required 
                   minlength="6"
                 />
               </div>
 
               <div class="form-group">
-                <label class="form-label">Assigned Organization Role</label>
+                <label class="form-label">Global Account Role</label>
                 <div class="role-radio-group">
-                  <label class="role-radio-card" [class.selected]="newUser.role === 'engineer'">
-                    <input type="radio" name="newRole" value="engineer" [(ngModel)]="newUser.role" />
+                  <label class="role-radio-card" [class.selected]="newUser.role === 'user'">
+                    <input type="radio" name="newRole" value="user" [(ngModel)]="newUser.role" />
                     <div class="role-radio-info">
-                      <span class="role-radio-title">Engineer</span>
-                      <span class="role-radio-desc">Compare, diff, run dry-run migrations</span>
+                      <span class="role-radio-title">Normal User</span>
+                      <span class="role-radio-desc">Project access is granted per-project via invites &amp; groups</span>
                     </div>
                   </label>
 
@@ -362,22 +365,6 @@
                     <div class="role-radio-info">
                       <span class="role-radio-title">Administrator</span>
                       <span class="role-radio-desc">Full system management and user provisioning</span>
-                    </div>
-                  </label>
-
-                  <label class="role-radio-card" [class.selected]="newUser.role === 'analyst'">
-                    <input type="radio" name="newRole" value="analyst" [(ngModel)]="newUser.role" />
-                    <div class="role-radio-info">
-                      <span class="role-radio-title">Analyst</span>
-                      <span class="role-radio-desc">Schema analysis & export reports</span>
-                    </div>
-                  </label>
-
-                  <label class="role-radio-card" [class.selected]="newUser.role === 'auditor'">
-                    <input type="radio" name="newRole" value="auditor" [(ngModel)]="newUser.role" />
-                    <div class="role-radio-info">
-                      <span class="role-radio-title">Auditor</span>
-                      <span class="role-radio-desc">Compliance inspection & history review</span>
                     </div>
                   </label>
                 </div>
@@ -396,6 +383,53 @@
               </button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <!-- Modal: Edit User Access & Custom Permissions -->
+      <div class="modal-backdrop-custom" *ngIf="editingUser" (click)="closeAccessModal()">
+        <div class="modal-panel-custom" (click)="$event.stopPropagation()">
+          <div class="modal-header-custom">
+            <div class="modal-header-icon-wrap user-add-glow">✏️</div>
+            <div>
+              <h3 class="modal-title-custom">Edit User: {{ editingUser.username }}</h3>
+              <p class="modal-desc-custom">Update username, email address, or global role.</p>
+            </div>
+            <button type="button" class="btn-close-modal" (click)="closeAccessModal()">&times;</button>
+          </div>
+
+          <div class="modal-body-custom">
+            <div class="form-group">
+              <label class="form-label">Username <span class="required">*</span></label>
+              <input type="text" class="form-input" [(ngModel)]="editUsername" placeholder="Enter username" minlength="3" maxlength="50" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Email Address <span class="required">*</span></label>
+              <input type="email" class="form-input" [(ngModel)]="editEmail" placeholder="Enter email address" maxlength="255" />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Global Role</label>
+              <select class="form-input" [(ngModel)]="editRole" [disabled]="editingUser.id === 1 && getAdminCount() <= 1">
+                <option value="admin">Admin (Full Privileges)</option>
+                <option value="user">Normal User</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom">
+            <button type="button" class="btn-cancel-custom" (click)="closeAccessModal()">Cancel</button>
+            <button
+              type="button"
+              class="btn-primary-gradient"
+              (click)="saveUserAccess()"
+              [disabled]="submitting || !editUsername.trim() || !editEmail.trim()"
+            >
+              <span class="spinner-sm" *ngIf="submitting"></span>
+              <span>{{ submitting ? 'Saving...' : 'Save Changes' }}</span>
+            </button>
+          </div>
         </div>
       </div>
 
