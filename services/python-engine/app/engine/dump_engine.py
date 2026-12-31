@@ -6,7 +6,7 @@ for MySQL, PostgreSQL, Oracle, and MSSQL (SQL Server).
 import os
 import logging
 from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Callable
 
 from app.adapters.factory import get_adapter
 
@@ -26,8 +26,10 @@ def generate_dump(
     dump_name: str,
     dump_version: str,
     selected_tables: Optional[List[str]] = None,
+    master_data_tables: Optional[List[str]] = None,
     include_drop: bool = True,
     include_comments: bool = True,
+    progress_cb: Optional[Callable[[int, str], None]] = None,
 ) -> Dict[str, Any]:
     """
     Generate a SQL dump and return metadata (file path, size, table/row counts).
@@ -40,8 +42,13 @@ def generate_dump(
 
     # Fetch schema metadata
     logger.info(f"[Dump] Fetching schema for {engine}://{host}/{database} type={dump_type}")
+    if progress_cb:
+        progress_cb(20, f"Inspecting schema on {host}/{database}...")
     schema = adapter.get_schema_metadata(tables=selected_tables)
     tables: Dict[str, Any] = schema.get("tables", {})
+    total_tables = len(tables)
+    if progress_cb:
+        progress_cb(25, f"Exporting {total_tables} table(s)...")
 
     sql_lines: List[str] = []
 
@@ -75,8 +82,9 @@ def generate_dump(
         ]
 
     total_rows = 0
+    master_set = {t.lower() for t in master_data_tables} if master_data_tables else None
 
-    for table_name, table_meta in tables.items():
+    for idx, (table_name, table_meta) in enumerate(tables.items(), start=1):
         columns: Dict[str, Any] = table_meta.get("columns", {})
         pks: List[str] = table_meta.get("primary_key", [])
         indexes: Dict[str, Any] = table_meta.get("indexes", {})
@@ -112,13 +120,23 @@ def generate_dump(
         sql_lines.append("")
 
         # Row data
-        if dump_type in ("schema_master_data", "schema_complete_data"):
-            limit = None if dump_type == "schema_complete_data" else 1000
-            rows_data = _fetch_rows(adapter, table_name, columns, limit)
+        if dump_type == "schema_complete_data":
+            rows_data = _fetch_rows(adapter, table_name, columns, None)
             if rows_data:
                 sql_lines += _insert_statements(engine, table_name, columns, rows_data)
                 total_rows += len(rows_data)
                 sql_lines.append("")
+        elif dump_type == "schema_master_data":
+            if master_set is None or table_name.lower() in master_set:
+                rows_data = _fetch_rows(adapter, table_name, columns, 1000)
+                if rows_data:
+                    sql_lines += _insert_statements(engine, table_name, columns, rows_data)
+                    total_rows += len(rows_data)
+                    sql_lines.append("")
+
+        if progress_cb and total_tables > 0:
+            pct = 25 + int((idx / total_tables) * 70)
+            progress_cb(pct, f"Exported table {idx}/{total_tables}: {table_name}")
 
     # Engine specific suffixes
     if engine in ("mysql", "mariadb"):

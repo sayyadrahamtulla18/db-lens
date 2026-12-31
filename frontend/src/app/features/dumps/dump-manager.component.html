@@ -47,9 +47,29 @@
         </div>
       </div>
 
+      <!-- Separate UI Tabs: Form vs Generated Dumps List -->
+      <div class="dump-view-tabs">
+        <button
+          type="button"
+          class="dump-view-tab"
+          [class.active]="activeTab === 'create'"
+          (click)="activeTab = 'create'"
+        >
+          ⚡ Create New Dump
+        </button>
+        <button
+          type="button"
+          class="dump-view-tab"
+          [class.active]="activeTab === 'list'"
+          (click)="activeTab = 'list'"
+        >
+          📦 Generated Dumps ({{ dumps.length }})
+        </button>
+      </div>
+
       <!-- Form Section: Create New SQL Dump -->
-      <div class="section-card">
-        <div class="section-header" (click)="formCollapsed = !formCollapsed" style="cursor: pointer;">
+      <div class="section-card" *ngIf="activeTab === 'create'">
+        <div class="section-header">
           <div class="header-title-wrap">
             <span class="header-icon">⚡</span>
             <div>
@@ -57,12 +77,9 @@
               <p class="section-subtitle">Configure source connection, version tag, and output scope.</p>
             </div>
           </div>
-          <button type="button" class="btn-toggle-card">
-            {{ formCollapsed ? '▼ Expand Form' : '▲ Collapse Form' }}
-          </button>
         </div>
 
-        <div class="form-body" *ngIf="!formCollapsed">
+        <div class="form-body">
           <!-- Row 1: Dump Artifact Identification -->
           <div class="form-grid-3">
             <div class="form-group">
@@ -196,6 +213,56 @@
             </div>
           </div>
 
+          <!-- Master Data Table Selector (shown when Schema + Master Data is selected) -->
+          <div class="master-table-picker" *ngIf="dumpType === 'schema_master_data'">
+            <div class="master-picker-head">
+              <div>
+                <strong>Select Master Data Tables (Row Data)</strong>
+                <p class="hint" style="margin: 2px 0 0;">
+                  All schema tables get their DDL (<code>CREATE TABLE</code>). Select which tables should also include row <code>INSERT</code>s (leave empty to include master rows for all tables).
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                (click)="loadAvailableTables()"
+                [disabled]="loadingTables"
+              >
+                {{ loadingTables ? 'Loading Tables...' : '🔍 Load Tables from DB' }}
+              </button>
+            </div>
+
+            <div *ngIf="tablesError" class="alert-box error" style="margin-top: 8px;">{{ tablesError }}</div>
+
+            <div *ngIf="availableTables.length > 0" class="master-picker-body">
+              <div class="master-picker-toolbar">
+                <input
+                  type="text"
+                  [(ngModel)]="tableFilterQuery"
+                  placeholder="Filter tables..."
+                  class="form-control"
+                  style="max-width: 260px;"
+                />
+                <span class="hint">{{ selectedMasterTables.size }} of {{ availableTables.length }} tables selected for row data</span>
+                <div style="display: flex; gap: 6px; margin-left: auto;">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="selectAllMasterTables()">Select All</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="clearMasterTables()">Clear</button>
+                </div>
+              </div>
+
+              <div class="master-table-grid">
+                <label class="master-table-item" *ngFor="let tbl of filteredAvailableTables">
+                  <input
+                    type="checkbox"
+                    [checked]="selectedMasterTables.has(tbl)"
+                    (change)="toggleMasterTable(tbl)"
+                  />
+                  <span>{{ tbl }}</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
           <!-- Row 4: Extra Options -->
           <div class="options-row">
             <div class="form-group filter-tables">
@@ -253,7 +320,7 @@
       </div>
 
       <!-- Dumps History & Downloads Table -->
-      <div class="section-card">
+      <div class="section-card" *ngIf="activeTab === 'list'">
         <div class="section-header">
           <div class="header-title-wrap">
             <span class="header-icon">🗂️</span>

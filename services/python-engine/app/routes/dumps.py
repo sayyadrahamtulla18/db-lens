@@ -37,28 +37,49 @@ router = APIRouter(prefix="/api/dumps", tags=["DB Dump"])
 def _run_dump_task(dump_id: int, db_config: dict, dump_type: str, dump_name: str,
                     dump_version: str, selected_tables: Optional[list],
                     include_drop: bool, include_comments: bool,
-                    project_id: Optional[int] = None, actor_name: str = "User"):
+                    project_id: Optional[int] = None, actor_name: str = "User",
+                    master_data_tables: Optional[list] = None,
+                    user_id: Optional[int] = None):
     start_ts = time.perf_counter()
     task_key = f"dump:{dump_id}"
+    last_reported = {"pct": 15}
+
+    def on_progress(pct: int, step_msg: str) -> None:
+        if pct - last_reported["pct"] < 5 and pct < 95:
+            return
+        last_reported["pct"] = pct
+        notify_project_members(
+            project_id=project_id,
+            user_id=user_id,
+            title=f"DB Dump In Progress: {dump_name}",
+            message=f"{actor_name} is generating \"{dump_name}\" ({dump_version}) — {step_msg}",
+            status="in_progress",
+            route="/dumps",
+            task_key=task_key,
+            progress=pct,
+        )
+
     try:
-        if project_id:
-            notify_project_members(
-                project_id=project_id,
-                title=f"DB Dump In Progress: {dump_name}",
-                message=f"{actor_name} is generating SQL dump \"{dump_name}\" ({dump_version})...",
-                status="in_progress",
-                route="/dumps",
-                task_key=task_key,
-                progress=50,
-            )
+        notify_project_members(
+            project_id=project_id,
+            user_id=user_id,
+            title=f"DB Dump In Progress: {dump_name}",
+            message=f"{actor_name} is generating SQL dump \"{dump_name}\" ({dump_version})...",
+            status="in_progress",
+            route="/dumps",
+            task_key=task_key,
+            progress=20,
+        )
         result = generate_dump(
             db_config=db_config,
             dump_type=dump_type,
             dump_name=dump_name,
             dump_version=dump_version,
             selected_tables=selected_tables,
+            master_data_tables=master_data_tables,
             include_drop=include_drop,
             include_comments=include_comments,
+            progress_cb=on_progress,
         )
         duration_ms = round((time.perf_counter() - start_ts) * 1000, 2)
         with get_db() as conn:
@@ -69,33 +90,33 @@ def _run_dump_task(dump_id: int, db_config: dict, dump_type: str, dump_name: str
                 WHERE id=%s
             """, (result["file_path"], result["file_size_kb"],
                   result["tables_included"], result["rows_included"], dump_id))
-        if project_id:
-            notify_project_members(
-                project_id=project_id,
-                title=f"DB Dump Completed: {dump_name}",
-                message=f"{actor_name} completed SQL dump \"{dump_name}\" ({dump_version}).",
-                status="completed",
-                route="/dumps",
-                task_key=task_key,
-                progress=100,
-                duration_ms=duration_ms,
-            )
+        notify_project_members(
+            project_id=project_id,
+            user_id=user_id,
+            title=f"DB Dump Completed: {dump_name}",
+            message=f"{actor_name} completed SQL dump \"{dump_name}\" ({dump_version}) — {result['tables_included']} tables, {result['rows_included']} rows.",
+            status="completed",
+            route="/dumps",
+            task_key=task_key,
+            progress=100,
+            duration_ms=duration_ms,
+        )
     except Exception as e:
         duration_ms = round((time.perf_counter() - start_ts) * 1000, 2)
         logger.error(f"[Dump Task] id={dump_id} failed: {e}")
         with get_db() as conn:
             conn.cursor().execute("UPDATE db_dumps SET status='failed' WHERE id=%s", (dump_id,))
-        if project_id:
-            notify_project_members(
-                project_id=project_id,
-                title=f"DB Dump Failed: {dump_name}",
-                message=f"{actor_name}'s SQL dump \"{dump_name}\" failed: {e}",
-                status="failed",
-                route="/dumps",
-                task_key=task_key,
-                progress=100,
-                duration_ms=duration_ms,
-            )
+        notify_project_members(
+            project_id=project_id,
+            user_id=user_id,
+            title=f"DB Dump Failed: {dump_name}",
+            message=f"{actor_name}'s SQL dump \"{dump_name}\" failed: {e}",
+            status="failed",
+            route="/dumps",
+            task_key=task_key,
+            progress=100,
+            duration_ms=duration_ms,
+        )
 
 
 def create_dump_record(user_id: int, req: DumpRequest, db_config: dict, status: str = "pending"):
@@ -135,16 +156,16 @@ def create_dump(
     dump_id = row["id"]
 
     actor_name = current_user.get("username", "User") if current_user else "User"
-    if req.project_id:
-        notify_project_members(
-            project_id=req.project_id,
-            title=f"DB Dump Started: {req.dump_name}",
-            message=f"{actor_name} started SQL dump \"{req.dump_name}\" ({req.dump_version}).",
-            status="started",
-            route="/dumps",
-            task_key=f"dump:{dump_id}",
-            progress=15,
-        )
+    notify_project_members(
+        project_id=req.project_id,
+        user_id=user_id,
+        title=f"DB Dump Started: {req.dump_name}",
+        message=f"{actor_name} started SQL dump \"{req.dump_name}\" ({req.dump_version}).",
+        status="started",
+        route="/dumps",
+        task_key=f"dump:{dump_id}",
+        progress=15,
+    )
 
     background_tasks.add_task(
         _run_dump_task,
@@ -154,10 +175,12 @@ def create_dump(
         dump_name=req.dump_name,
         dump_version=req.dump_version,
         selected_tables=req.selected_tables,
+        master_data_tables=req.master_data_tables,
         include_drop=req.include_drop_statements,
         include_comments=req.include_comments,
         project_id=req.project_id,
         actor_name=actor_name,
+        user_id=user_id,
     )
 
     return _row_to_dump(row)

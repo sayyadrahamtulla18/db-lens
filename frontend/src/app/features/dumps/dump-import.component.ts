@@ -152,6 +152,15 @@ export class DumpImportComponent implements OnInit {
     return !this.importing && this.hasValidSource && this.isConfirmationValid && !!this.connection.host && !!this.expectedTargetName;
   }
 
+  switchToLiveImport(): void {
+    this.dryRun = false;
+    setTimeout(() => {
+      const el = document.getElementById('live-import-confirm');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    }, 50);
+  }
+
   runImport(): void {
     if (!this.canExecute) return;
     this.importing = true;

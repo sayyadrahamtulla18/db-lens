@@ -19,27 +19,34 @@ def notify_project_members(
     task_key: Optional[str] = None,
     progress: int = 100,
     duration_ms: Optional[float] = None,
+    user_id: Optional[int] = None,
 ) -> None:
     """
     Send or update a notification for ALL members of a project (including the
-    project creator and the person who initiated the action).
+    project creator and the person who initiated the action), or for `user_id`
+    when `project_id` is None (standalone tasks).
     When task_key is provided, updates existing rows for that task in-place so
     the UI progress bar transitions smoothly from 0% -> 100%.
     """
-    if not project_id:
+    if not project_id and not user_id:
         return
     try:
         with get_db() as conn:
             cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT user_id FROM projects WHERE id = %s
-                UNION
-                SELECT user_id FROM project_members WHERE project_id = %s
-                """,
-                (project_id, project_id),
-            )
-            member_ids = [r["user_id"] for r in cursor.fetchall()]
+            if project_id:
+                cursor.execute(
+                    """
+                    SELECT user_id FROM projects WHERE id = %s
+                    UNION
+                    SELECT user_id FROM project_members WHERE project_id = %s
+                    """,
+                    (project_id, project_id),
+                )
+                member_ids = [r["user_id"] for r in cursor.fetchall()]
+                if user_id and user_id not in member_ids:
+                    member_ids.append(user_id)
+            else:
+                member_ids = [int(user_id)]
             for uid in member_ids:
                 if task_key:
                     cursor.execute(

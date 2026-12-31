@@ -24,6 +24,14 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
   projects: Project[] = [];
   searchQuery = '';
   formCollapsed = false;
+  activeTab: 'create' | 'list' = 'create';
+
+  // Master Data selective table picker
+  availableTables: string[] = [];
+  selectedMasterTables = new Set<string>();
+  tableFilterQuery = '';
+  loadingTables = false;
+  tablesError = '';
 
   // New Dump Inputs
   dumpName = 'master_db_snapshot';
@@ -86,38 +94,20 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
   startPolling(): void {
     // Poll every 3 seconds if any dump is pending
     this.pollSub = interval(3000).subscribe(() => {
-      const hasPending = this.dumps.some(d => d.status === 'pending');
+      const hasPending = this.dumps.some(d => d.status === 'pending') || this.trackedPendingDumpIds.size > 0;
       if (hasPending) {
         this.projectService.getDumps().subscribe({
           next: (res) => {
             const latest = res || [];
+            let finishedAny = false;
             for (const d of latest) {
               if (this.trackedPendingDumpIds.has(d.id) && d.status !== 'pending') {
-                const startTs = this.trackedPendingDumpIds.get(d.id) || performance.now();
-                const elapsed = performance.now() - startTs;
                 this.trackedPendingDumpIds.delete(d.id);
-                if (d.status === 'completed') {
-                  this.notificationService.completeTaskNotification(
-                    `dump-${d.id}`,
-                    true,
-                    'DB Dump Completed',
-                    `Dump "${d.dump_name}" (${d.dump_version}) is ready for download.`,
-                    elapsed,
-                    'dump',
-                    '/dumps'
-                  );
-                } else if (d.status === 'failed') {
-                  this.notificationService.completeTaskNotification(
-                    `dump-${d.id}`,
-                    false,
-                    'DB Dump Failed',
-                    `Dump "${d.dump_name}" (${d.dump_version}) failed during generation.`,
-                    elapsed,
-                    'dump',
-                    '/dumps'
-                  );
-                }
+                finishedAny = true;
               }
+            }
+            if (finishedAny) {
+              this.notificationService.syncFromBackend();
             }
             this.dumps = latest;
           }
@@ -171,12 +161,18 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
       ? this.selectedTablesInput.split(',').map(s => s.trim()).filter(Boolean)
       : undefined;
 
+    const masterDataTables =
+      this.dumpType === 'schema_master_data' && this.selectedMasterTables.size > 0
+        ? Array.from(this.selectedMasterTables)
+        : undefined;
+
     this.projectService.createDump({
       db_config: this.connection,
       dump_type: this.dumpType,
       dump_name: this.dumpName.trim(),
       dump_version: this.dumpVersion.trim(),
       selected_tables: selectedTables,
+      master_data_tables: masterDataTables,
       include_drop_statements: this.includeDropStatements,
       include_comments: this.includeComments,
       project_id: this.selectedProjectId || undefined
@@ -185,27 +181,10 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
         this.generatingDump = false;
         if (res.status === 'pending') {
           this.trackedPendingDumpIds.set(res.id, performance.now());
-          this.notificationService.startTaskNotification(
-            `dump-${res.id}`,
-            'DB Dump In Progress',
-            `Generating SQL dump "${res.dump_name}" (${res.dump_version})...`,
-            'dump',
-            '/dumps',
-            30
-          );
-        } else if (res.status === 'completed') {
-          this.notificationService.completeTaskNotification(
-            `dump-${res.id}`,
-            true,
-            'DB Dump Completed',
-            `Dump "${res.dump_name}" (${res.dump_version}) is ready for download.`,
-            0,
-            'dump',
-            '/dumps'
-          );
         }
+        this.notificationService.syncFromBackend();
         this.dumps.unshift(res);
-        this.formCollapsed = true; // Collapse form so user sees the progress
+        this.activeTab = 'list'; // Switch to list view so user sees progress
       },
       error: (err) => {
         this.generatingDump = false;
@@ -280,5 +259,44 @@ export class DumpManagerComponent implements OnInit, OnDestroy {
     if (type === 'schema_master_data') return 'Schema + Master Data';
     if (type === 'schema_complete_data') return 'Schema + Complete Data';
     return type || 'Custom';
+  }
+
+  loadAvailableTables(): void {
+    this.loadingTables = true;
+    this.tablesError = '';
+    this.projectService.getDatabaseTables(this.connection).subscribe({
+      next: (res) => {
+        this.loadingTables = false;
+        this.availableTables = res?.tables || [];
+      },
+      error: (err) => {
+        this.loadingTables = false;
+        this.tablesError = err?.error?.detail || err?.message || 'Failed to fetch tables from database.';
+      }
+    });
+  }
+
+  get filteredAvailableTables(): string[] {
+    const q = this.tableFilterQuery.trim().toLowerCase();
+    if (!q) return this.availableTables;
+    return this.availableTables.filter(t => t.toLowerCase().includes(q));
+  }
+
+  toggleMasterTable(table: string): void {
+    if (this.selectedMasterTables.has(table)) {
+      this.selectedMasterTables.delete(table);
+    } else {
+      this.selectedMasterTables.add(table);
+    }
+  }
+
+  selectAllMasterTables(): void {
+    for (const t of this.filteredAvailableTables) {
+      this.selectedMasterTables.add(t);
+    }
+  }
+
+  clearMasterTables(): void {
+    this.selectedMasterTables.clear();
   }
 }

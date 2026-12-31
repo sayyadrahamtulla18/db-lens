@@ -87,7 +87,9 @@ export class NotificationService {
     this.http.get<BackendNotificationRow[]>(this.baseUrl).subscribe({
       next: (rows) => {
         if (!Array.isArray(rows)) return;
-        const locals = this._notifications().filter(n => n.kind === 'local');
+        const locals = this._notifications().filter(
+          n => n.kind === 'local' && !n.taskKey?.startsWith('dump-')
+        );
         const mapped: AppNotification[] = rows.map(r => ({
           id: `be-${r.id}`,
           backendId: r.id,
@@ -307,7 +309,16 @@ export class NotificationService {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      const cutoff = Date.now() - 5 * 60 * 1000;
+      return parsed.filter((n: AppNotification) => {
+        if (n.kind === 'local' && n.taskKey?.startsWith('dump-')) return false;
+        if (n.kind === 'local' && n.status === 'in_progress') {
+          const ts = new Date(n.timestamp).getTime();
+          return !Number.isNaN(ts) && ts > cutoff;
+        }
+        return true;
+      });
     } catch {
       return [];
     }

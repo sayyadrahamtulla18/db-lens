@@ -83,3 +83,6 @@ services/python-engine/logs/
 .env.*.local
 !*.env.example
 
+# Deployment Bundle (built artifacts & server config)
+dblens-deployment/
+

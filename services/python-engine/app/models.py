@@ -148,6 +148,7 @@ class DumpRequest(BaseModel):
     dump_name: str = Field(..., min_length=2, max_length=150, description="Name for this dump artifact")
     dump_version: str = Field(default="v1.0.0", description="Semantic version label, e.g. v2.3.1")
     selected_tables: Optional[List[str]] = Field(default=None, description="Restrict dump to specific tables")
+    master_data_tables: Optional[List[str]] = Field(default=None, description="Tables whose rows to include for schema_master_data")
     include_drop_statements: bool = Field(default=True, description="Prepend DROP TABLE IF EXISTS before CREATE")
     include_comments: bool = Field(default=True, description="Include header comments in SQL file")
     project_id: Optional[int] = Field(default=None, description="Optionally associate dump with a project")

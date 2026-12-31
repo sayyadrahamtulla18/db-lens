@@ -229,12 +229,19 @@ export class ProjectService {
 
   // ==================== Dump Methods ====================
 
+  getDatabaseTables(config: DatabaseConnection): Observable<{ tables: string[]; count: number }> {
+    return this.http.post<{ tables: string[]; count: number }>(`${this.baseUrl}/comparisons/tables`, {
+      config: this.toEngineConfig(config)
+    });
+  }
+
   createDump(payload: {
     db_config: DatabaseConnection;
     dump_type: string;
     dump_name: string;
     dump_version: string;
     selected_tables?: string[];
+    master_data_tables?: string[];
     include_drop_statements?: boolean;
     include_comments?: boolean;
     project_id?: number;
@@ -245,6 +252,7 @@ export class ProjectService {
       dump_name: payload.dump_name,
       dump_version: payload.dump_version,
       selected_tables: payload.selected_tables,
+      master_data_tables: payload.master_data_tables,
       include_drop_statements: payload.include_drop_statements ?? true,
       include_comments: payload.include_comments ?? true,
       project_id: payload.project_id,

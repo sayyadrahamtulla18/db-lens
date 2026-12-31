@@ -181,6 +181,7 @@
         <div class="confirm-box" *ngIf="!dryRun">
           <label>Safety Guard: Type target database name (<code>{{ expectedTargetName || 'database' }}</code>) to confirm live import *</label>
           <input
+            id="live-import-confirm"
             type="text"
             [(ngModel)]="targetDbConfirmation"
             [placeholder]="expectedTargetName || 'target_db'"
@@ -219,6 +220,16 @@
           <span *ngIf="importing" class="spinner-small"></span>
           {{ importing ? 'Importing SQL Dump...' : (dryRun ? '🧪 Run Dry-Run Validation' : '🚀 Execute Live Import') }}
         </button>
+
+        <button
+          *ngIf="dryRun"
+          type="button"
+          class="btn btn-danger-live"
+          (click)="switchToLiveImport()"
+          [disabled]="importing"
+        >
+          🚀 Switch to Live Import
+        </button>
       </div>
     </div>
   </div>
@@ -239,6 +250,14 @@
           </p>
         </div>
       </div>
+      <button
+        *ngIf="importResult.dry_run && importResult.success && dryRun"
+        type="button"
+        class="btn btn-danger-live"
+        (click)="switchToLiveImport()"
+      >
+        🚀 Proceed to Live Import
+      </button>
     </div>
 
     <div class="stat-grid result-stats">

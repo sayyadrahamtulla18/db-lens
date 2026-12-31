@@ -61,7 +61,7 @@ def test_preflight_dual_ping():
     payload = {
         "source": {
             "engine": "mysql",
-            "host": "192.168.12.94",
+            "host": "demo.internal",
             "port": 3306,
             "database": "NETRAA",
             "username": "root",
@@ -69,7 +69,7 @@ def test_preflight_dual_ping():
         },
         "target": {
             "engine": "oracle",
-            "host": "192.168.0.68",
+            "host": "demo",
             "port": 1521,
             "database": "XEPDB1",
             "username": "NETRAA",
@@ -95,14 +95,14 @@ def test_scope_1_schema_only():
         "scan_type": "schema",
         "source_config": {
             "engine": "mysql",
-            "host": "192.168.12.94",
+            "host": "demo.internal",
             "port": 3306,
             "database": "NETRAA",
             "username": "root"
         },
         "target_config": {
             "engine": "oracle",
-            "host": "192.168.0.68",
+            "host": "demo",
             "port": 1521,
             "database": "XEPDB1",
             "username": "NETRAA"
@@ -126,14 +126,14 @@ def test_scope_2_master_data_selective():
         "selected_tables": ["FEATURE_MASTER", "USER_TYPE_CRUD_MAPPING"],
         "source_config": {
             "engine": "mysql",
-            "host": "192.168.12.94",
+            "host": "demo.internal",
             "port": 3306,
             "database": "NETRAA",
             "username": "root"
         },
         "target_config": {
             "engine": "oracle",
-            "host": "192.168.0.68",
+            "host": "demo",
             "port": 1521,
             "database": "XEPDB1",
             "username": "NETRAA"
@@ -153,14 +153,14 @@ def test_scope_3_full_scan():
         "scan_type": "full",
         "source_config": {
             "engine": "mysql",
-            "host": "192.168.12.94",
+            "host": "demo.internal",
             "port": 3306,
             "database": "NETRAA",
             "username": "root"
         },
         "target_config": {
             "engine": "oracle",
-            "host": "192.168.0.68",
+            "host": "demo",
             "port": 1521,
             "database": "XEPDB1",
             "username": "NETRAA"
@@ -308,14 +308,14 @@ def test_async_comparison_job_enqueue_and_poll():
         "scan_type": "schema",
         "source_config": {
             "engine": "mysql",
-            "host": "192.168.12.94",
+            "host": "demo.internal",
             "port": 3306,
             "database": "NETRAA",
             "username": "root",
         },
         "target_config": {
             "engine": "oracle",
-            "host": "192.168.0.68",
+            "host": "demo",
             "port": 1521,
             "database": "XEPDB1",
             "username": "NETRAA",
@@ -355,8 +355,8 @@ def test_api_rate_limit_headers_and_429(monkeypatch):
     res = client.post(
         "/api/projects/test-dual-connection",
         json={
-            "source": {"engine": "mysql", "host": "192.168.12.94", "port": 3306, "database": "NETRAA", "username": "root"},
-            "target": {"engine": "oracle", "host": "192.168.0.68", "port": 1521, "database": "XEPDB1", "username": "NETRAA"},
+            "source": {"engine": "mysql", "host": "demo.internal", "port": 3306, "database": "NETRAA", "username": "root"},
+            "target": {"engine": "oracle", "host": "demo", "port": 1521, "database": "XEPDB1", "username": "NETRAA"},
         },
     )
     assert res.status_code == 200
@@ -364,7 +364,7 @@ def test_api_rate_limit_headers_and_429(monkeypatch):
     assert "X-RateLimit-Remaining" in res.headers
 
     # 2. Verify 429 enforcement when threshold is exceeded (isolated from shared Redis state)
-    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:65534/0")
     monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)
@@ -387,7 +387,7 @@ def test_rate_limit_ignores_forwarded_for_from_untrusted_peer(monkeypatch):
     from fastapi.testclient import TestClient
     from app.middleware.rate_limit import ApiRateLimitMiddleware
 
-    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:65534/0")
     monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)
@@ -409,7 +409,7 @@ def test_rate_limit_honours_forwarded_for_from_trusted_proxy(monkeypatch):
     from fastapi.testclient import TestClient
     from app.middleware.rate_limit import ApiRateLimitMiddleware
 
-    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:0/0")
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:65534/0")
     monkeypatch.setattr("app.redis_client.get_redis_client", lambda: None)
     limited_app = FastAPI()
     limited_app.add_middleware(ApiRateLimitMiddleware, max_requests=2, window_seconds=60)

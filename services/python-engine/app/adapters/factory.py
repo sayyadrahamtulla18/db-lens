@@ -9,7 +9,7 @@ from app.adapters.demo_adapter import DemoAdapter
 
 logger = logging.getLogger("dblens.factory")
 
-DEMO_HOSTS = {"192.168.12.94", "192.168.0.68", "192.168.0.66", "demo.internal", "mock", "demo"}
+DEMO_HOSTS = {"demo.internal", "mock", "demo"}
 
 
 def get_adapter(config: Dict[str, Any], is_source: bool = True) -> DatabaseAdapter:
